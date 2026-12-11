@@ -23,6 +23,7 @@
 #define QTG_RTOS_SHIM_H
 
 #include "qtg_kev.h"
+#include "qtg_resmgr_demo.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -56,6 +57,8 @@ typedef struct qtg_shim_msg_info {
     uint32_t chid;
     uint32_t priority;
     size_t   msglen;
+    size_t   srcmsglen;
+    int32_t  scoid;   /* live server-side connection id of the sender (pulse.scoid / MsgInfo scoid) */
 } qtg_shim_msg_info_t;
 
 typedef struct qtg_shim_aps_probe {
@@ -63,8 +66,10 @@ typedef struct qtg_shim_aps_probe {
     bool     aps_supported;
     int      aps_errno;
     bool     sporadic_supported;
+    bool     running_as_root;
+    bool     prio_64_setsched_allowed;
     bool     has_aid_priority;
-    uint32_t max_unpriv_priority;
+    uint32_t documented_unpriv_ceiling;
     char     kernel_release[64];
 } qtg_shim_aps_probe_t;
 
@@ -74,7 +79,7 @@ void qtg_shim_shutdown(void);
 
 /* Logical process & thread identity registration (maps cleanly to QNX pid/tid in traces) */
 uint32_t qtg_shim_register_proc(uint32_t pid_hint, const char *name, bool has_aid_priority);
-void     qtg_shim_register_thread(uint32_t pid, uint32_t tid, const char *name,
+int      qtg_shim_register_thread(uint32_t pid, uint32_t tid, const char *name,
                                   uint32_t base_priority, uint32_t cpu);
 
 /* QNX OS 8.0 IPC primitives */
@@ -82,9 +87,13 @@ int  qtg_shim_channel_create(uint32_t owner_pid, uint32_t owner_tid,
                              uint32_t flags, const char *resmgr_path);
 int  qtg_shim_connect_attach(uint32_t target_pid, int chid);
 int  qtg_shim_connect_detach(int coid);
-int  qtg_shim_msg_send(uint32_t caller_pid, uint32_t caller_tid, int coid,
-                       const void *smsg, size_t sbytes, void *rmsg, size_t rbytes,
-                       uint32_t timeout_ms);
+/* Native status width preserved: int64_t (long) return, NOT narrowed to int.
+ * Callers must check rc == 0 strictly (positive non-zero statuses are failures). */
+int64_t qtg_shim_msg_send(uint32_t caller_pid, uint32_t caller_tid, int coid,
+                           const void *smsg, size_t sbytes, void *rmsg, size_t rbytes,
+                           uint32_t timeout_ms);
+/* timeout_ms == 0 performs a non-blocking poll (TimerTimeout(0) on QNX; immediate ETIMEDOUT if empty) */
+#define QTG_SHIM_TIMEOUT_NONBLOCK 0U
 int64_t qtg_shim_msg_receive(uint32_t server_pid, uint32_t server_tid, int chid,
                              void *msg, size_t bytes, qtg_shim_msg_info_t *info,
                              uint32_t timeout_ms);
@@ -93,6 +102,13 @@ int     qtg_shim_msg_reply(uint32_t server_pid, uint32_t server_tid, int64_t rcv
 int     qtg_shim_msg_error(uint32_t server_pid, uint32_t server_tid, int64_t rcvid, int err);
 int  qtg_shim_msg_send_pulse(uint32_t caller_pid, uint32_t caller_tid, int coid,
                              int priority, int code, uint32_t value);
+
+/* Centralized complete IPC reply validation: rc must be exactly 0 (native status width),
+ * reply framing magic and terminal tail_magic sentinel must be intact (a truncated reply
+ * pre-filled with QTG_REPLY_PREFILL cannot forge the tail), and type/status/seq must match.
+ * Returns 0 only for a fully valid successful reply, -1 otherwise. */
+int qtg_validate_ipc_reply(int64_t rc, const qtg_ipc_reply_t *rep,
+                           uint16_t expected_type, uint32_t expected_seq);
 
 /* QNX OS 8.0 Capabilities, Scheduling & Tracing primitives */
 int  qtg_shim_probe_runtime(qtg_shim_aps_probe_t *out);

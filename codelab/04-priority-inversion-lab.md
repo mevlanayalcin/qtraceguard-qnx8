@@ -15,96 +15,80 @@ Normally, when high-priority `qtg_sensor_rm` (prio `50`) sends a message through
 If `qtg_actuator_rm` creates its channel with `_NTO_CHF_FIXED_PRIORITY`:
 - The microkernel **disables message-driven priority inheritance** on that channel.
 - `qtg_actuator_rm` remains at priority `12` while serving the priority `50` safety request.
-- `qtg_telemetry_bg` (prio `30`) preempts `qtg_actuator_rm` on the same CPU for **`~422–431 µs`**, stalling the priority `50` braking loop!
+- `qtg_telemetry_bg` (prio `30`) preempts `qtg_actuator_rm` on the same CPU for **`up to 435.78 µs in the bundled trace`**, stalling the priority `50` braking loop!
 
 ### Trap B: QNX OS 8.0 `PROCMGR_AID_PRIORITY` Unprivileged Ceiling (`63`)
 QNX OS 8.0 enforces least-privilege security via `procmgr_ability()` and `secpol`:
 - Unprivileged (`setuid(1000)`) processes without **`PROCMGR_AID_PRIORITY`** are capped at priority **`63`**.
-- **Empirically Verified Live on QNX OS 8.0 (`procnto-smp-instr` 2.8.0):** When a privileged safety client (`qtg_planner_rm`, prio **`120`**) calls `MsgSend()` into a non-root `qtg_actuator_rm` process that dropped root without `PROCMGR_AID_PRIORITY`, **the QNX OS 8.0 microkernel caps `qtg_actuator_rm`'s inherited priority at exactly `63`** (never `120`!).
+- The demo requests priority 120. The recording shows the actuator running at 63 during service.
 - Any task running at priority **`64..119`** (e.g., `qtg_telemetry_bg` at prio `80`) can now preempt your priority-120 safety pipeline!
 
-*(And `QTraceGuard` detects BOTH traps on arbitrary third-party QNX 8.0 `.kev` traces even with zero custom markers, by checking whether the server's kernel `THRUNNING` priority stays pinned at `base_priority` or caps at `63` while a higher-priority client is `REPLY`-blocked!)*
+*(With **`--no-markers`**, `QTraceGuard` ignores all custom user markers and flags both missing priority inheritance (`NO_INHERITANCE_OBSERVED`, `OBSERVED_KERNEL_THRUNNING`) and server priority-63 ceiling behavior (`PROCMGR_AID_PRIORITY_CAP`, `OBSERVED_KERNEL_THRUNNING`) purely from raw kernel `THRUNNING` priority words emitted by `procnto-smp-instr` while a higher-priority client is `THREPLY`-blocked — without claiming unverified channel flags or `PROCMGR_AID_PRIORITY` ability ownership on third-party traces. When optional single-channel `QTG_CLASS_USER` markers are enabled on our demo workload, QTraceGuard links the server's sole `_NTO_CHF_FIXED_PRIORITY` channel marker to the native `rcvid` inversion and emits `FIXED_PRIORITY_CHANNEL` with `OBSERVED_KERNEL_THRUNNING+CH_FLAG`.)*
 
 ---
 
 ## 4.2 Lab 4A: Catching `_NTO_CHF_FIXED_PRIORITY` Inversion
 
-### Live 4-Process QNX OS 8.0 Kernel Trace (Zero SDP Needed)
+Four workload processes are part of a 30-process recording. Replay it twice and compare the evidence that supports the diagnosis.
+
 ```bash
-./build/qtraceguard check-sla samples/qnx8_live/qnx8_prio-inversion.kev \
-    --policy qemu/sla_policy.json --focus qtg \
-    --json out/lab4_live_fixed.json
-echo "Exit code: $?"
+(
+  set -eu
+  make host
+  rc=0
+  ./build/qtraceguard check-sla samples/qnx8_live/qnx8_prio-inversion.kev --focus qtg --policy qemu/sla_policy.json --no-color || rc=$?
+  if [ "$rc" -ne 2 ]; then echo "Expected SLA exit 2, got $rc" >&2; exit 1; fi
+  rc=0
+  ./build/qtraceguard check-sla samples/qnx8_live/qnx8_prio-inversion.kev --focus qtg --policy qemu/sla_policy.json --no-color --no-markers || rc=$?
+  if [ "$rc" -ne 2 ]; then echo "Expected SLA exit 2, got $rc" >&2; exit 1; fi
+)
 ```
 
-Verified live QNX OS 8.0 output (`22,525` events, `4` distinct QNX processes, `12/12` inversions caught):
+With markers the channel configuration is available. Selected lines from the recording
+
+```text
+Trace      : 22525 events | Duration: 999.994 ms | Procs: 30 | Threads: 155 | IPC Edges: 61
+[3] Priority Inversions & QNX 8.0 Priority-Inheritance Diagnostics (12 detected)
+  [FIXED_PRIORITY_CHANNEL] High P4309017:T1(tmp/qtg_planner_rm, prio 50) blocked on Server P4304920:T1(tmp/qtg_actuator_rm, obs_prio 12, rcvid:1) [OBSERVED_KERNEL_THRUNNING+CH_FLAG] preempted by P4300823:T1(tmp/qtg_telemetry_bg, prio 30) for 431.39 us
+[SLA VERDICT] FAIL (5 violation(s))
+```
+
+Without markers the scheduler still shows an inversion. The verifier leaves its cause open.
+
+```text
+  [NO_INHERITANCE_OBSERVED] High P4309017:T1(tmp/qtg_planner_rm, prio 50) blocked on Server P4304920:T1(tmp/qtg_actuator_rm, obs_prio 12, rcvid:1) [OBSERVED_KERNEL_THRUNNING] preempted by P4300823:T1(tmp/qtg_telemetry_bg, prio 30) for 431.39 us
+```
+
+## 4.3 Lab 4B. Observe the priority ceiling
+
+```bash
+(
+  set -eu
+  make host
+  rm -f out/lab4.{json,html} out/lab4_patch.md
+  rc=0
+  ./build/qtraceguard check-sla samples/qnx8_live/qnx8_aid-cap.kev --focus qtg --policy qemu/sla_policy.json --no-color --no-markers --json out/lab4.json || rc=$?
+  if [ "$rc" -ne 2 ]; then echo "Expected SLA exit 2, got $rc" >&2; exit 1; fi
+  test -s out/lab4.json
+  python3 tools/qtg_report.py out/lab4.json out/lab4.html
+  python3 tools/qtg_ai_patch.py out/lab4.json --out-md out/lab4_patch.md --allow-demo-diff --require-source-diff --verify-cc
+)
+```
+
 ```text
 [3] Priority Inversions & QNX 8.0 Priority-Inheritance Diagnostics (12 detected)
-  [FIXED_PRIORITY_CHANNEL] High P4309017:T1(tmp/qtg_planner_rm, prio 50) blocked on Server P4304920:T1(tmp/qtg_actuator_rm, eff_prio 12, ch:1) preempted by P4300823:T1(tmp/qtg_telemetry_bg, prio 30) for 431.39 us
-...
-[SLA VERDICT] FAIL (exit 2)
+  [PROCMGR_AID_PRIORITY_CAP] High P4550681:T1(tmp/qtg_planner_rm, prio 120) blocked on Server P4546584:T1(tmp/qtg_actuator_rm, obs_prio 63, rcvid:1) [OBSERVED_KERNEL_THRUNNING] [req @+103.912 ms]
+[SLA VERDICT] FAIL (4 violation(s))
+  - QNX 8.0 PROCMGR_AID_PRIORITY CAP: 12 server inheritance cap event(s) observed at kernel priority 63
 ```
 
-### Local Deterministic Simulation
-```bash
-./build/qtraceguard generate-demo prio-inversion out/lab4_fixed_prio.kev --iters 8
-./build/qtraceguard check-sla out/lab4_fixed_prio.kev --policy qemu/sla_policy.json
-```
-Exact simulated output:
-```text
-  [FIXED_PRIORITY_CHANNEL] High P102:T1(qtg_planner_rm, prio 50) blocked on Server P103:T1(qtg_actuator_rm, eff_prio 12, ch:3) preempted by P104:T1(qtg_telemetry_bg, prio 30) for 422.00 us
-```
+The trace records 12 requests, with multiple scheduling events possible per request. Compare these with the raw dispatch histogram in the [sample inventory](../samples/qnx8_live/README.md). Which count represents distinct requests?
 
----
+## 4.4 Choose a fix
 
-## 4.3 Lab 4B: Catching the Live QNX OS 8.0 `PROCMGR_AID_PRIORITY` Ceiling Cap (`63`)
+Read `qtg_shim_drop_privileges_keep_priority` in [the shim](../src/target/qtg_rtos_shim.c). The demo controls the non-root priority ability before dropping privileges. A scheduler trace by itself cannot establish the process’s UID or effective abilities. Review the system policy before changing them.
 
-### Live 4-Process QNX OS 8.0 Kernel Trace (Real `setuid(1000)` Cap at `63`!)
-```bash
-./build/qtraceguard check-sla samples/qnx8_live/qnx8_aid-cap.kev \
-    --policy qemu/sla_policy.json --focus qtg \
-    --json out/lab4_live_aid.json
-python3 tools/qtg_report.py out/lab4_live_aid.json out/lab4_live_aid.html
-python3 tools/qtg_ai_patch.py out/lab4_live_aid.json --out-md out/lab4_aid_patch.md --verify-cc
-```
-
-Verified live QNX OS 8.0 output (`15,317` events, `12/12` live kernel ceiling caps caught):
-```text
-[3] Priority Inversions & QNX 8.0 Priority-Inheritance Diagnostics (12 detected)
-  [PROCMGR_AID_PRIORITY_CAP] High P4550681:T1(tmp/qtg_planner_rm, prio 120) blocked on Server P4546584:T1(tmp/qtg_actuator_rm, eff_prio 63, ch:1)
-[SLA VERDICT] FAIL
-  - QNX 8.0 PROCMGR_AID_PRIORITY CAP: 12 server inheritance cap event(s) at ceiling 63
-```
-
-### Local Deterministic Simulation
-```bash
-./build/qtraceguard generate-demo aid-cap out/lab4_aid_cap.kev --iters 8
-./build/qtraceguard check-sla out/lab4_aid_cap.kev --policy qemu/sla_policy.json
-```
-Exact simulated output:
-```text
-  [PROCMGR_AID_PRIORITY_CAP] High P102:T1(qtg_planner_rm, prio 120) blocked on Server P103:T1(qtg_actuator_rm, eff_prio 63, ch:3) preempted by P104:T1(qtg_telemetry_bg, prio 80) for 382.00 us
-```
-
----
-
-## 4.4 Hands-On Coding Exercise: Apply the QNX 8.0 Least-Privilege Fix
-
-In `src/target/qtg_rtos_shim.c` (`qtg_shim_drop_privileges_keep_priority`), notice how QTraceGuard retains AND locks `PROCMGR_AID_PRIORITY` **before** calling `setuid(1000)`:
-
-```c
-#include <sys/procmgr.h>
-#include <unistd.h>
-
-procmgr_ability(0,
-    PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PRIORITY,
-    PROCMGR_ADN_NONROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PATHSPACE,
-    PROCMGR_ADN_NONROOT | PROCMGR_AOP_LOCK  | PROCMGR_AID_PRIORITY,
-    PROCMGR_AID_EOL);
-setuid(1000); /* Now runs non-root, yet can inherit safety priorities > 63! */
-```
-
-**Try it yourself:** In `src/target/qtg_resmgr_node.c`, change `act_flags |= QTG_SHIM_CHF_FIXED_PRIORITY;` (line 184) to `act_flags = QTG_SHIM_CHF_UNBLOCK;`, rebuild (`make host`), regenerate `prio-inversion`, and watch `qtraceguard check-sla` flip from `FAIL (exit 2)` to **`PASS (exit 0)`**! *(Revert with `git checkout src/target/qtg_resmgr_node.c` after verifying.)*
+Run `make verify-repair-loop` to test removal of the fixed-priority channel flag in simulation. Compare the [native QEMU experiment](../benchmarks/QNX8_KVM_BENCHMARK.md). Restoring inheritance can eliminate the inversions while other latency limits still fail.
 
 ---
 

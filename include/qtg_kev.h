@@ -119,6 +119,8 @@ extern "C" {
 /* User class events (QTG_CLASS_USER) */
 #define QTG_USER_MARKER       0x001U
 #define QTG_USER_STRING       0x002U
+#define QTG_USER_MAGIC_MASK   0xFFFFFF00U
+#define QTG_USER_MAGIC_TAG    0x51544700U /* "QTG\0" 24-bit namespace tag for QTraceGuard user markers */
 
 /* Raw 16-byte on-disk QNX traceevent_t slot */
 typedef struct qtg_raw_event {
@@ -168,15 +170,21 @@ typedef struct qtg_trace {
     uint64_t         raw_slots_read;
     uint64_t         combine_events_reassembled;
     uint64_t         dropped_buffer_events;
+    uint64_t         trailing_bytes;
+    uint32_t         incomplete_combines;
+    uint32_t         orphan_combines;
+    uint32_t         truncated_combine_words;
+    bool             invalid_clock_meta;
+    bool             parser_incomplete;
 } qtg_trace_t;
 
 /* Streaming writer for emitting spec-compliant .kev binary files */
 typedef struct qtg_kev_writer {
     FILE            *fp;
     qtg_kev_header_t header;
-    uint32_t         last_ts_hi;
-    uint32_t         last_ts_lo;
-    bool             has_ts;
+    uint32_t         last_ts_hi[64];
+    uint32_t         last_ts_lo[64];
+    bool             has_ts[64];
     uint64_t         slots_written;
 } qtg_kev_writer_t;
 
@@ -194,6 +202,13 @@ int  qtg_kev_read_buffer(const uint8_t *buf, size_t len, qtg_trace_t *out_trace,
 int  qtg_traceprinter_read_file(const char *path, qtg_trace_t *out_trace, char *errbuf, size_t errlen);
 int  qtg_traceprinter_read_buffer(const char *buf, size_t len, qtg_trace_t *out_trace, char *errbuf, size_t errlen);
 
+/* Content-uniform loader: reads the file ONCE into one bounded buffer (64 MiB cap) and chooses the
+ * codec by CONTENT only -- NUL bytes or line-anchored TRACE_HEADER_BEGIN framing select the binary
+ * .kev reader, otherwise the NUL-free text goes to the traceprinter reader. The filename extension
+ * (.kev, .txt, .log, none, or misleading) never influences the decision. A recognized binary parse
+ * failure is terminal and never falls back to the text reader. */
+int  qtg_trace_read_auto_file(const char *path, qtg_trace_t *out_trace, char *errbuf, size_t errlen);
+
 /* Binary .kev writer */
 int  qtg_kev_writer_open(qtg_kev_writer_t *w, const char *path, const qtg_kev_header_t *hdr);
 int  qtg_kev_writer_write_simple(qtg_kev_writer_t *w, uint32_t cpu, uint32_t cls, uint32_t ev,
@@ -210,6 +225,8 @@ const char *qtg_class_name(uint32_t cls);
 const char *qtg_event_name(uint32_t cls, uint32_t ev);
 void        qtg_extract_ascii_from_words(const uint32_t *words, size_t word_count,
                                          char *out, size_t out_len);
+void        qtg_extract_ascii_from_words_endian(const uint32_t *words, size_t word_count,
+                                                bool little_endian, char *out, size_t out_len);
 
 #ifdef __cplusplus
 }

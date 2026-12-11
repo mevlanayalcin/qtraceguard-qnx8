@@ -59,6 +59,12 @@ make qnx-aarch64
 
 ## 1.4 Booting QNX OS 8.0 in QEMU (`mkqnximage` + Zero-Bridge User-Mode KVM)
 
+First create a dedicated disposable SSH keypair for your local QNX VM (rather than reusing an unencrypted default `~/.ssh/id_rsa`) and point `QTG_SSH_KEY` at it:
+```bash
+export QTG_SSH_KEY="$HOME/.ssh/qtg_qnx8_vm_rsa"
+test -f "${QTG_SSH_KEY}.pub" || ssh-keygen -t rsa -b 2048 -f "$QTG_SSH_KEY" -N ""
+```
+
 Use **Terminal 1** to generate and boot the instrumented QNX OS 8.0 VM:
 
 ```bash
@@ -92,34 +98,35 @@ To capture binary `.kev` kernel traces via `tracelogger`, the target OS image mu
 
 ## 1.5 Running Your First Live Target Diagnostic (`qtg-probe`)
 
-`qtg-probe` calls `SchedCtl()` directly against the kernel, empirically tests `PROCMGR_AID_PRIORITY` at priority `64`, and runs a deterministic synchronous `MsgSend`/`MsgReply` microbenchmark:
+`qtg-probe` calls `SchedCtl()` directly against the kernel, probes whether the current thread can call `pthread_setschedparam(..., 64)` (above QNX 8.0's documented unprivileged ceiling of `63`), and runs a deterministic synchronous `MsgSend`/`MsgReply` microbenchmark:
 
 ```bash
-# On host (POSIX CI simulation):
+# On host (POSIX CI simulation — returns qnx_native: false):
 ./build/qtg-probe --json --iters 200
 
 # On live QNX OS 8.0 QEMU target (automatically saved to out/qnx8_probe.json by --qnx-qemu):
-ssh -i "$HOME/.ssh/id_rsa" -p 2222 root@127.0.0.1 "/tmp/qtg-probe --json --iters 200"
+ssh -i "${QTG_SSH_KEY:-$HOME/.ssh/qtg_qnx8_vm_rsa}" -p 2222 root@127.0.0.1 "/tmp/qtg-probe --json --iters 200"
 ```
 
-Verified live QNX OS 8.0 output (`4 vCPU KVM`, `procnto-smp-instr`):
+Excerpt from our archived pre-Wave-6 live QNX OS 8.0 root-console `qtg-probe` run (`2 vCPU QEMU TCG`, running as `root`, stored under `live_qtg_probe` in [benchmarks/qnx8_closed_loop_repair.json](../benchmarks/qnx8_closed_loop_repair.json)):
 ```json
 {
-  "tool": "qtg-probe",
   "qnx_native": true,
   "kernel_release": "QNX 8.0.0 (x86pc)",
   "aps_supported": false,
   "aps_errno": 89,
   "sporadic_supported": true,
+  "prio_64_setsched_allowed": true,
   "has_aid_priority": true,
-  "max_unpriv_priority": 63,
-  "ipc_bench": {"iters": 200, "succeeded": 200, "p50_ns": 2580, "p99_ns": 120782, "max_ns": 141452}
+  "qnx8_documented_unpriv_ceiling": 63,
+  "ipc_bench": {"iters": 200, "succeeded": 200, "p50_ns": 44407, "p99_ns": 472094, "max_ns": 951307}
 }
 ```
+*(Current `HEAD` `qtg-probe` — verified live on the same QNX OS 8.0 VM in `live_qnx8_target_runtime_verification` — separates `"probe_mode": "native_qnx8"`, `"running_as_root": true`, `"prio_64_setsched_allowed": true`, `"prio_64_probe_nonroot": false`, and `"aid_priority_ability_queried": false` instead of conflating root `pthread_setschedparam(64)` with `PROCMGR_AID_PRIORITY` ownership. Under hardware 4-vCPU KVM, the archived capture [benchmarks/probe_4cpu.json](../benchmarks/probe_4cpu.json) recorded `p50_ns: 2480` = `2.48 µs` median synchronous IPC across `1,000` iterations.)*
 
 Notice the two real QNX OS 8.0 kernel fingerprints confirmed live:
 1. Calling `SchedCtl()` returns **`errno = 89` (`ENOSYS`)** on QNX OS 8.0 (`errno = 38` on Linux host simulation) — confirming legacy APS removal.
-2. `SCHED_SPORADIC` is available, `PROCMGR_AID_PRIORITY` unprivileged ceiling (`63`) is empirically verified, and live synchronous IPC median RTT is **`2.58 µs`**.
+2. `SCHED_SPORADIC` is available and `pthread_setschedparam(64)` succeeds for the privileged `root` probe (`prio_64_setsched_allowed: true`, compared against QNX 8.0's documented unprivileged ceiling of `63`).
 
 ---
 

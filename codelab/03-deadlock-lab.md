@@ -7,7 +7,7 @@
 
 ## 3.1 The Classic Microkernel Deadlock Anti-Pattern
 
-Because `MsgSend()` blocks the caller in `STATE_SEND` / `STATE_REPLY` until the server calls `MsgReply()`, synchronous IPC graphs **must form a strict DAG** (Directed Acyclic Graph).
+Because `MsgSend()` blocks the calling thread in `STATE_SEND` / `STATE_REPLY` until the server calls `MsgReply()`, **thread-level** synchronous IPC wait-for graphs must remain acyclic. (A multi-threaded server with dedicated free worker threads can safely service unrelated channels, but when single-threaded servers or an exhausted worker pool call back synchronously into an upstream caller, every thread in the ring blocks.)
 
 Watch what happens when an engineer adds a seemingly innocent "quick status check" from `qtg_actuator_rm` back to `qtg_sensor_rm` while handling a brake command:
 
@@ -27,76 +27,63 @@ All three QNX processes are now simultaneously blocked waiting for a reply from 
 
 ## 3.2 Reproducing the 3-Process Deadlock
 
-### Option A: Bundled Live QNX OS 8.0 Multi-Process Capture (Zero SDP Required — 5 Seconds!)
-We include a genuine clean-room `.kev` trace captured from live 4-vCPU KVM `procnto-smp-instr` running 3 separate processes (`qtg_sensor_rm`, `qtg_planner_rm`, `qtg_actuator_rm`):
+### Inspect the recorded cycle
+
+Run from the repository root. The command below deletes only this lab’s generated files. It stops on a parse error, a missing report or an unexpected verdict.
+
 ```bash
-./build/qtraceguard check-sla samples/qnx8_live/qnx8_deadlock.kev \
-    --policy qemu/sla_policy.json --focus qtg \
-    --json out/lab3_live_deadlock.json --sarif out/lab3_live_deadlock.sarif
-echo "Exit code: $?"
+(
+  set -eu
+  make host
+  rm -f out/lab3.{json,sarif,html} out/lab3_patch.{md,json}
+  rc=0
+  ./build/qtraceguard check-sla samples/qnx8_live/qnx8_deadlock.kev --focus qtg --policy qemu/sla_policy.json --no-color --json out/lab3.json --sarif out/lab3.sarif || rc=$?
+  if [ "$rc" -ne 2 ]; then echo "Expected SLA exit 2, got $rc" >&2; exit 1; fi
+  test -s out/lab3.json
+  test -s out/lab3.sarif
+  python3 tools/qtg_report.py out/lab3.json out/lab3.html
+  python3 tools/qtg_ai_patch.py out/lab3.json --out-md out/lab3_patch.md --out-json out/lab3_patch.json --allow-demo-diff --require-source-diff --verify-cc
+)
 ```
 
-Verified output from live QNX OS 8.0 (`12,650` kernel events across `28` OS processes, `0` dropped buffers):
-```text
-[2] IPC Wait-For Deadlock Cycles (1 detected)
-  CYCLE #1 (at 101.454 ms): P4055062:T1(tmp/qtg_sensor_rm) --[ch:1]--> P4063256:T1(tmp/qtg_planner_rm) --[ch:1]--> P4059159:T1(tmp/qtg_actuator_rm) --[ch:1]--> P4055062:T1(tmp/qtg_sensor_rm)
+Selected lines from the bundled capture
 
+```text
+  CYCLE #1 (at 101.454 ms): P4055062:T1(tmp/qtg_sensor_rm) --[rcvid:1]--> P4063256:T1(tmp/qtg_planner_rm) --[rcvid:1]--> P4059159:T1(tmp/qtg_actuator_rm) --[rcvid:1]--> P4055062:T1(tmp/qtg_sensor_rm)
 [SLA VERDICT] FAIL (2 violation(s))
   - IPC DEADLOCK: detected 1 wait-for cycle(s) (limit: 0)
   - IPC RTT MAX: 3674.32 us exceeds limit 2000 us
-Exit code: 2
 ```
 
-### Option B: Live QNX OS 8.0 QEMU Target (`tracelogger -w -s 1 -n 48`)
-```bash
-./qemu/qnx800_harness.sh --qnx-qemu deadlock
-```
+## 3.3 Find the edge to remove
 
-### Option C: Local Deterministic POSIX Simulation
-```bash
-./build/qtraceguard generate-demo deadlock out/lab3_deadlock.kev
-./build/qtraceguard check-sla out/lab3_deadlock.kev \
-    --policy qemu/sla_policy.json --json out/lab3_deadlock.json --sarif out/lab3_deadlock.sarif
-echo "Exit code: $?"
-```
+Open `out/lab3.html`. Click the actuator and follow its outbound edge back to the sensor. The sensor is already waiting on the planner. Why would a longer timeout fail to resolve the dependency?
 
-In every mode, `qtg_resmgr_node.c` uses `TimerTimeout(_NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY)` (`35–75 ms`) + `MsgError(rcvid, ETIMEDOUT)` unwind so the 3-process cycle is genuinely entered, recorded into the `.kev` stream, and terminated cleanly without hanging CI.
+Inspect `out/lab3_patch.md`. Compare the non-blocking notification with the original synchronous callback in [the workload](../src/target/qtg_resmgr_node.c). Check the listed compiler backends. A host build with stub headers alone cannot establish a native target link.
 
----
-
-## 3.3 Interactive Trace Studio & Compiler-Verified AI Patch Copilot
-
-Render the interactive HTML5/SVG Trace Studio and run the compiler-verified AI Patch Copilot on the live QNX 8.0 capture:
+## 3.4 Verify the repair
 
 ```bash
-python3 tools/qtg_report.py out/lab3_live_deadlock.json out/lab3_live_deadlock.html
-python3 tools/qtg_ai_patch.py out/lab3_live_deadlock.json \
-    --out-md out/lab3_deadlock_patch.md --verify-cc
-cat out/lab3_deadlock_patch.md
+make verify-repair-loop
 ```
 
-Open `out/lab3_live_deadlock.html` in any browser:
-- Notice the green **`LIVE QNX OS 8.0 KERNEL TRACE`** provenance pill and red **`SLA FAIL`** badge.
-- Click any crimson process node (`qtg_sensor_rm`, `qtg_planner_rm`, `qtg_actuator_rm`) in the SVG Wait-For Graph to cross-filter all tables and highlight its multi-core timeline slices!
-- Inspect the embedded **AI Root-Cause & Patch Copilot** unified diff verified with `-Wall -Wextra -Werror` (`qcc` when SDP 8.0 is sourced, `gcc` clean-room stubs in Linux CI).
+The test runs the original simulation, applies the generated changes in a disposable directory and builds again. It checks that both forward hops receive replies and the cycle disappears. A workload that simply stopped sending requests would fail the test.
 
----
+To record a new native trace after [setting up QEMU](01-qnx8-setup-qemu.md), run the unpatched demo. The harness should return exactly 2.
 
-## 3.4 Hands-On Coding Exercise: Break the Cycle & Turn CI Green
-
-1. Open `src/target/qtg_resmgr_node.c` around line 72 (`actuator_thread`) and line 493 (`run_mp_actuator_process`).
-2. Notice the buggy reverse callback:
-   ```c
-   /* BUG: synchronous reverse MsgSend creates sensor -> planner -> actuator -> sensor cycle */
-   (void)qtg_shim_msg_send(..., sensor_coid, &cb, sizeof(cb), &cb_rep, sizeof(cb_rep), 75U);
-   ```
-3. Replace that synchronous reverse `MsgSend()` with an asynchronous non-blocking pulse (`qtg_shim_msg_send_pulse(..., sensor_coid, -1, QTG_SHIM_PULSE_CODE_PING, req.seq)`) — or pass sensor health downstream inside `qtg_ipc_request_t` so the IPC graph remains a strict DAG.
-4. Rebuild (`make host`), regenerate the trace, and confirm `qtraceguard check-sla` now reports **`0` deadlock cycles**! *(Restore the file afterward with `git checkout src/target/qtg_resmgr_node.c` so the regression test suite keeps testing deadlock injection.)*
+```bash
+(
+  set -eu
+  rc=0
+  ./qemu/qnx800_harness.sh --qnx-qemu deadlock || rc=$?
+  if [ "$rc" -ne 2 ]; then echo "Expected SLA exit 2, got $rc" >&2; exit 1; fi
+)
+```
 
 ### Three Canonical QNX OS 8.0 Deadlock Prevention Rules
-1. **Strict Send-Hierarchy (DAG):** Push telemetry downstream in the request struct; forbid synchronous upstream `MsgSend()` callbacks.
-2. **Asynchronous Pulses (`MsgSendPulse`):** For upstream notifications, send a non-blocking 5-byte pulse — and monitor pulse queue depth (`qtraceguard` also catches pulse saturation in `samples/qnx8_live/qnx8_pulse-storm.kev`!).
-3. **Worker Thread Pool + `_NTO_CHF_UNBLOCK`:** Pair multi-client servers with `thread_pool_create()` and `_NTO_CHF_UNBLOCK` so timed-out clients deliver `_PULSE_CODE_UNBLOCK`.
+1. **Acyclic Thread-Level Send Hierarchy:** Push telemetry downstream in the request struct; forbid synchronous upstream `MsgSend()` callbacks into threads already waiting on your reply.
+2. **Asynchronous Pulses (`MsgSendPulse`):** For upstream notifications, send a non-blocking pulse — and monitor pulse queue depth (`qtraceguard` also catches pulse saturation in `samples/qnx8_live/qnx8_pulse-storm.kev`!).
+3. **Dedicated Responder Channels + `_NTO_CHF_UNBLOCK`:** Pair multi-client servers with dedicated worker threads (note that a shared thread pool can still deadlock if all workers block simultaneously on the same cycle) and handle `_PULSE_CODE_UNBLOCK` explicitly by confirming `MsgInfo(urcv, &uinfo) == 0 && (uinfo.flags & _NTO_MI_UNBLOCK_REQ)` before `MsgError(urcv, EINTR)` where `urcv = (rcvid_t)(intptr_t)pulse.value.sival_ptr`.
 
 ---
 

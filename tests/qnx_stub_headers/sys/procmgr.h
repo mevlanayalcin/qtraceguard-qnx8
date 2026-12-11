@@ -10,4 +10,5 @@
 #define PROCMGR_AID_PATHSPACE 0x00000011U
 #define PROCMGR_AID_EOL      0U
 int procmgr_ability(pid_t pid, ...);
+int setgroups(int size, const gid_t *list);
 #endif

@@ -21,7 +21,7 @@ sequenceDiagram
     Note over C: Client enters STATE_REPLY
     S->>S: Compute trajectory (18 us)
     S->>K: MsgReply(rcvid, EOK, rep)
-    Note over K: Restores server prio 50 -> 45
+    Note over K: Reply releases the client. The server may retain the boost until its next receive.
     K-->>C: Unblocks with reply [STATE_READY -> RUNNING]
 ```
 
@@ -56,7 +56,7 @@ resmgr_attach(dpp, &rattr, "/dev/qtg_sensor", _FTYPE_ANY, 0,
 qtg_shim_drop_privileges_keep_priority(true);
 ```
 
-Inside `qtg_io_read()`, we clamp the reply to `min(full_len, _IO_READ_GET_NBYTES(msg))` and inject a custom user kernel trace marker using QNX OS 8.0's real simple-event macro:
+Inside `qtg_io_read()`, we slice from `ocb->offset`, clamp the reply to `min(full_len - ocb->offset, _IO_READ_GET_NBYTES(msg))`, and inject a custom user kernel trace marker using QNX OS 8.0's real simple-event macro:
 ```c
 TraceEvent(_NTO_TRACE_INSERTSUSEREVENT, QTG_USER_MARKER, 0x52454144U, seq);
 ```
@@ -68,18 +68,24 @@ This lets `tracelogger` correlate `/dev/qtg_sensor` `read()` calls directly agai
 
 ### Option A: Bundled Live QNX OS 8.0 Capture (No SDP Needed)
 ```bash
-./build/qtraceguard inspect samples/qnx8_live/qnx8_healthy.kev --limit 20
-./build/qtraceguard check-sla samples/qnx8_live/qnx8_healthy.kev \
-    --policy qemu/sla_policy.json --focus qtg
-echo "Exit code: $?"
+(
+  set -eu
+  make host
+  ./build/qtraceguard inspect samples/qnx8_live/qnx8_healthy.kev --limit 20
+  ./build/qtraceguard check-sla samples/qnx8_live/qnx8_healthy.kev \
+      --policy qemu/sla_policy.json --focus qtg
+)
 ```
 
 ### Option B: Local Deterministic Simulation
 ```bash
-./build/qtraceguard generate-demo healthy out/lab2_healthy.kev --iters 16
-./build/qtraceguard inspect out/lab2_healthy.kev --limit 20
-./build/qtraceguard check-sla out/lab2_healthy.kev --policy qemu/sla_policy.json
-echo "Exit code: $?"
+(
+  set -eu
+  make host
+  ./build/qtraceguard generate-demo healthy out/lab2_healthy.kev --iters 16
+  ./build/qtraceguard inspect out/lab2_healthy.kev --limit 20
+  ./build/qtraceguard check-sla out/lab2_healthy.kev --policy qemu/sla_policy.json
+)
 ```
 
 Look closely at what `inspect` and `check-sla` verify:

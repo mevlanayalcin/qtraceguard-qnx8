@@ -55,7 +55,12 @@ static void *echo_server(void *arg) {
         if (rcvid == 0) {
 #if defined(__QNX__) || defined(__QNXNTO__)
             if (buf.qnx_pulse.code == _PULSE_CODE_UNBLOCK) {
-                (void)qtg_shim_msg_error(ctx->srv_pid, 1U, (int64_t)buf.qnx_pulse.value.sival_int, EINTR);
+                rcvid_t urcv = (rcvid_t)(intptr_t)buf.qnx_pulse.value.sival_ptr;
+                struct _msg_info uinfo;
+                memset(&uinfo, 0, sizeof(uinfo));
+                if (MsgInfo(urcv, &uinfo) == 0 && (uinfo.flags & _NTO_MI_UNBLOCK_REQ) != 0) {
+                    (void)qtg_shim_msg_error(ctx->srv_pid, 1U, (int64_t)urcv, EINTR);
+                }
             }
 #endif
             continue;
@@ -84,6 +89,18 @@ static void print_json_escaped(const char *s) {
     putchar('"');
 }
 
+static bool parse_u32_strict(const char *s, uint32_t min_v, uint32_t max_v, uint32_t *out) {
+    if (!s || s[0] == '\0' || s[0] < '0' || s[0] > '9') return false;
+    errno = 0;
+    char *endp = NULL;
+    unsigned long v = strtoul(s, &endp, 10);
+    if (errno != 0 || endp == s || *endp != '\0' || v < (unsigned long)min_v || v > (unsigned long)max_v) {
+        return false;
+    }
+    *out = (uint32_t)v;
+    return true;
+}
+
 int main(int argc, char **argv) {
     bool json_mode = false;
     uint32_t iters = 200U;
@@ -91,14 +108,26 @@ int main(int argc, char **argv) {
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0) json_mode = true;
-        else if (strcmp(argv[i], "--iters") == 0 && i + 1 < argc) iters = (uint32_t)strtoul(argv[++i], NULL, 10);
-        else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) kev_out = argv[++i];
+        else if (strcmp(argv[i], "--iters") == 0) {
+            if (i + 1 >= argc) { fprintf(stderr, "qtg-probe: --iters requires an argument\n"); return 1; }
+            if (!parse_u32_strict(argv[++i], 10U, 5000U, &iters)) {
+                fprintf(stderr, "qtg-probe: --iters must be an integer in 10..5000 (got '%s')\n", argv[i]);
+                return 1;
+            }
+        } else if (strcmp(argv[i], "--out") == 0) {
+            if (i + 1 >= argc) { fprintf(stderr, "qtg-probe: --out requires an argument\n"); return 1; }
+            kev_out = argv[++i];
+        } else {
+            fprintf(stderr, "qtg-probe: unknown option '%s'\n", argv[i]);
+            return 1;
+        }
     }
-    if (iters < 10U) iters = 10U;
-    if (iters > 5000U) iters = 5000U;
 
     qtg_shim_aps_probe_t probe;
-    qtg_shim_probe_runtime(&probe);
+    if (qtg_shim_probe_runtime(&probe) != 0) {
+        fprintf(stderr, "qtg-probe: runtime capability probe failed (errno=%d)\n", errno);
+        return 1;
+    }
 
     if (qtg_shim_init(kev_out, 4U) != 0) {
         fprintf(stderr, "qtg-probe: failed to initialize shim\n");
@@ -133,11 +162,15 @@ int main(int argc, char **argv) {
     uint32_t ok_cnt = 0U;
     for (uint32_t i = 0; i < iters; i++) {
         uint32_t req[4] = { i, 0x1234U, 0U, 0U };
-        uint32_t rep[4] = { 0 };
+        uint32_t rep[4];
+        memset(rep, QTG_REPLY_PREFILL, sizeof(rep)); /* truncated replies cannot validate */
         uint64_t t0 = qtg_shim_now_ns();
-        int rc = qtg_shim_msg_send(b.cli_pid, 1U, coid, req, sizeof(req), rep, sizeof(rep), 500U);
+        int64_t rc = qtg_shim_msg_send(b.cli_pid, 1U, coid, req, sizeof(req), rep, sizeof(rep), 500U);
         uint64_t t1 = qtg_shim_now_ns();
-        if (rc == 0 && rep[0] == (i ^ 0x5A5A5A5AU)) {
+        /* Strict rc == 0 (native status width, positive statuses rejected) and the
+         * complete echoed reply must match - never just the first word. */
+        if (rc == 0 && rep[0] == (i ^ 0x5A5A5A5AU) && rep[1] == 0x1234U &&
+            rep[2] == 0U && rep[3] == 0U) {
             rtts[ok_cnt++] = t1 - t0;
         }
     }
@@ -158,22 +191,29 @@ int main(int argc, char **argv) {
         printf("{\n"
                "  \"tool\": \"qtg-probe\",\n"
                "  \"qnx_native\": %s,\n"
+               "  \"probe_mode\": \"%s\",\n"
                "  \"kernel_release\": ",
-               probe.qnx_native ? "true" : "false");
+               probe.qnx_native ? "true" : "false",
+               probe.qnx_native ? "native_qnx8" : "posix_simulation");
         print_json_escaped(probe.kernel_release);
         printf(",\n"
                "  \"aps_supported\": %s,\n"
                "  \"aps_errno\": %d,\n"
                "  \"sporadic_supported\": %s,\n"
-               "  \"has_aid_priority\": %s,\n"
-               "  \"max_unpriv_priority\": %u,\n"
+               "  \"running_as_root\": %s,\n"
+               "  \"prio_64_setsched_allowed\": %s,\n"
+               "  \"prio_64_probe_nonroot\": %s,\n"
+               "  \"aid_priority_ability_queried\": false,\n"
+               "  \"qnx8_documented_unpriv_ceiling\": %u,\n"
                "  \"ipc_bench\": {\"iters\": %u, \"succeeded\": %u, \"p50_ns\": %llu, \"p99_ns\": %llu, \"max_ns\": %llu}\n"
                "}\n",
                probe.aps_supported ? "true" : "false",
                probe.aps_errno,
                probe.sporadic_supported ? "true" : "false",
-               probe.has_aid_priority ? "true" : "false",
-               probe.max_unpriv_priority,
+               probe.running_as_root ? "true" : "false",
+               probe.prio_64_setsched_allowed ? "true" : "false",
+               (probe.qnx_native && probe.prio_64_setsched_allowed && !probe.running_as_root) ? "true" : "false",
+               probe.documented_unpriv_ceiling,
                iters, ok_cnt,
                (unsigned long long)p50, (unsigned long long)p99, (unsigned long long)max_ns);
     } else {
@@ -184,9 +224,14 @@ int main(int argc, char **argv) {
                probe.aps_supported ? "YES" : "NO", probe.aps_errno,
                probe.aps_supported ? "legacy 7.x APS active" : "QNX 8.0 expected ENOSYS; use SCHED_SPORADIC");
         printf("SCHED_SPORADIC      : %s\n", probe.sporadic_supported ? "AVAILABLE" : "UNAVAILABLE");
-        printf("PROCMGR_AID_PRIORITY: %s (unpriv ceiling=%u)\n",
-               probe.has_aid_priority ? "GRANTED" : "NOT GRANTED (capped at 63)",
-               probe.max_unpriv_priority);
+        printf("Prio-64 Probe       : %s (QNX 8.0 documented unpriv ceiling=%u)\n",
+               !probe.qnx_native
+                   ? "SIMULATED (POSIX host CI mode; live QNX 8.0 target required)"
+                   : (probe.prio_64_setsched_allowed
+                       ? (probe.running_as_root ? "ALLOWED (running as root; ability query not performed)"
+                                                : "ALLOWED (non-root setsched 64 succeeded; ability query not performed)")
+                       : "DENIED (unprivileged)"),
+               probe.documented_unpriv_ceiling);
         printf("IPC Microbenchmark  : %u/%u MsgSend/MsgReply OK | p50=%.2f us | p99=%.2f us | max=%.2f us\n",
                ok_cnt, iters, (double)p50 / 1000.0, (double)p99 / 1000.0, (double)max_ns / 1000.0);
     }

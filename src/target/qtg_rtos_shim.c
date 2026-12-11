@@ -39,6 +39,19 @@ uint64_t qtg_shim_now_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
+int qtg_validate_ipc_reply(int64_t rc, const qtg_ipc_reply_t *rep,
+                           uint16_t expected_type, uint32_t expected_seq) {
+    /* Strict rc == 0: positive non-zero native statuses are failures too, not just < 0 */
+    if (rc != 0) return -1;
+    if (!rep) return -1;
+    if (rep->magic != QTG_IPC_REPLY_MAGIC) return -1;
+    if (rep->tail_magic != QTG_IPC_REPLY_TAIL) return -1; /* truncated replies cannot forge this */
+    if (rep->type != expected_type) return -1;
+    if (rep->status != 0) return -1;
+    if (rep->seq != expected_seq) return -1;
+    return 0;
+}
+
 #if defined(__QNX__) || defined(__QNXNTO__)
 
 /* ===================== NATIVE QNX OS 8.0 IMPLEMENTATION ===================== */
@@ -63,20 +76,25 @@ uint32_t qtg_shim_register_proc(uint32_t pid_hint, const char *name, bool has_ai
     return (uint32_t)getpid();
 }
 
-void qtg_shim_register_thread(uint32_t pid, uint32_t tid, const char *name,
-                              uint32_t base_priority, uint32_t cpu) {
+int qtg_shim_register_thread(uint32_t pid, uint32_t tid, const char *name,
+                             uint32_t base_priority, uint32_t cpu) {
     (void)pid;
     (void)tid;
     (void)cpu;
     if (name) {
-        pthread_setname_np(pthread_self(), name);
+        (void)pthread_setname_np(pthread_self(), name);
     }
     if (base_priority > 0U) {
         struct sched_param sp;
         memset(&sp, 0, sizeof(sp));
         sp.sched_priority = (int)base_priority;
-        (void)pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+        int rc = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+        if (rc != 0) {
+            errno = rc;
+            return -1;
+        }
     }
+    return 0;
 }
 
 int qtg_shim_channel_create(uint32_t owner_pid, uint32_t owner_tid,
@@ -84,13 +102,15 @@ int qtg_shim_channel_create(uint32_t owner_pid, uint32_t owner_tid,
     (void)owner_pid;
     (void)owner_tid;
     (void)resmgr_path;
-    unsigned ch_flags = 0U;
+    unsigned ch_flags = _NTO_CHF_SENDER_LEN;
     if (flags & QTG_SHIM_CHF_FIXED_PRIORITY) ch_flags |= _NTO_CHF_FIXED_PRIORITY;
     if (flags & QTG_SHIM_CHF_UNBLOCK)        ch_flags |= _NTO_CHF_UNBLOCK;
     if (flags & QTG_SHIM_CHF_PRIVATE)        ch_flags |= _NTO_CHF_PRIVATE;
     int chid = ChannelCreate(ch_flags);
-    if (chid >= 0 && (flags & QTG_SHIM_CHF_FIXED_PRIORITY)) {
-        TraceEvent(_NTO_TRACE_INSERTSUSEREVENT, 0x120U, (uint32_t)getpid(), flags);
+    if (chid >= 0) {
+        /* Namespaced 24-bit QTG magic tag + actual chid prevents third-party & cross-channel collision */
+        uint32_t uw[3] = { (uint32_t)getpid(), QTG_USER_MAGIC_TAG | (flags & 0xFFU), (uint32_t)chid };
+        TraceEvent(_NTO_TRACE_INSERTCUSEREVENT, QTG_SYS_CH_FLAGS, uw, 3);
     }
     return chid;
 }
@@ -103,9 +123,9 @@ int qtg_shim_connect_detach(int coid) {
     return ConnectDetach(coid);
 }
 
-int qtg_shim_msg_send(uint32_t caller_pid, uint32_t caller_tid, int coid,
-                      const void *smsg, size_t sbytes, void *rmsg, size_t rbytes,
-                      uint32_t timeout_ms) {
+int64_t qtg_shim_msg_send(uint32_t caller_pid, uint32_t caller_tid, int coid,
+                          const void *smsg, size_t sbytes, void *rmsg, size_t rbytes,
+                          uint32_t timeout_ms) {
     (void)caller_pid;
     (void)caller_tid;
     if (timeout_ms > 0U) {
@@ -113,10 +133,12 @@ int qtg_shim_msg_send(uint32_t caller_pid, uint32_t caller_tid, int coid,
         memset(&ev, 0, sizeof(ev));
         SIGEV_UNBLOCK_INIT(&ev);
         uint64_t nsec = (uint64_t)timeout_ms * 1000000ULL;
-        (void)TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY,
-                           &ev, &nsec, NULL);
+        if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY,
+                         &ev, &nsec, NULL) == -1) {
+            return -1;
+        }
     }
-    return (int)MsgSend(coid, smsg, sbytes, rmsg, rbytes);
+    return (int64_t)MsgSend(coid, smsg, sbytes, rmsg, rbytes);
 }
 
 int64_t qtg_shim_msg_receive(uint32_t server_pid, uint32_t server_tid, int chid,
@@ -124,22 +146,25 @@ int64_t qtg_shim_msg_receive(uint32_t server_pid, uint32_t server_tid, int chid,
                              uint32_t timeout_ms) {
     (void)server_pid;
     (void)server_tid;
-    if (timeout_ms > 0U) {
-        struct sigevent ev;
-        memset(&ev, 0, sizeof(ev));
-        SIGEV_UNBLOCK_INIT(&ev);
-        uint64_t nsec = (uint64_t)timeout_ms * 1000000ULL;
-        (void)TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, &ev, &nsec, NULL);
+    /* timeout_ms == 0 performs a genuine non-blocking poll via TimerTimeout(0) */
+    struct sigevent ev;
+    memset(&ev, 0, sizeof(ev));
+    SIGEV_UNBLOCK_INIT(&ev);
+    uint64_t nsec = (uint64_t)timeout_ms * 1000000ULL;
+    if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_RECEIVE, &ev, &nsec, NULL) == -1) {
+        return -1;
     }
     struct _msg_info minfo;
     memset(&minfo, 0, sizeof(minfo));
     rcvid_t rcvid = MsgReceive(chid, msg, bytes, &minfo);
-    if (rcvid > 0 && info) {
+    if (info) {
         info->pid = (uint32_t)minfo.pid;
         info->tid = (uint32_t)minfo.tid;
         info->chid = (uint32_t)chid;
         info->priority = (uint32_t)minfo.priority;
-        info->msglen = (size_t)minfo.msglen;
+        info->msglen = (minfo.msglen >= 0) ? (size_t)minfo.msglen : 0U;
+        info->srcmsglen = (minfo.srcmsglen >= 0) ? (size_t)minfo.srcmsglen : 0U;
+        info->scoid = (int32_t)minfo.scoid; /* valid for both pulses (rcvid==0) and messages */
     }
     return (int64_t)rcvid;
 }
@@ -168,7 +193,7 @@ int qtg_shim_probe_runtime(qtg_shim_aps_probe_t *out) {
     if (!out) return -1;
     memset(out, 0, sizeof(*out));
     out->qnx_native = true;
-    out->max_unpriv_priority = 63U;
+    out->documented_unpriv_ceiling = 63U;
 
     struct utsname u;
     if (uname(&u) == 0) {
@@ -206,23 +231,43 @@ int qtg_shim_probe_runtime(qtg_shim_aps_probe_t *out) {
 #endif
 
     out->sporadic_supported = (sched_get_priority_max(SCHED_SPORADIC) > 0);
+    out->running_as_root = (geteuid() == 0);
 
-    /* Empirically test PROCMGR_AID_PRIORITY by probing priority 64 (> unpriv ceiling 63) */
+    /* Empirically probe whether current thread can raise priority to 64 (> documented unpriv ceiling 63).
+     * Fail closed on unexpected scheduler errors or restoration failures (clearing capability flags). */
     int orig_pol = 0;
     struct sched_param orig_sp;
     memset(&orig_sp, 0, sizeof(orig_sp));
-    if (pthread_getschedparam(pthread_self(), &orig_pol, &orig_sp) == 0) {
-        struct sched_param test_sp = orig_sp;
-        test_sp.sched_priority = 64;
-        int rc64 = pthread_setschedparam(pthread_self(), SCHED_FIFO, &test_sp);
-        if (rc64 == 0) {
-            out->has_aid_priority = true;
-            (void)pthread_setschedparam(pthread_self(), orig_pol, &orig_sp);
-        } else {
+    int rc_get = pthread_getschedparam(pthread_self(), &orig_pol, &orig_sp);
+    if (rc_get != 0) {
+        out->prio_64_setsched_allowed = false;
+        out->has_aid_priority = false;
+        errno = rc_get;
+        return -1;
+    }
+    struct sched_param test_sp = orig_sp;
+    test_sp.sched_priority = 64;
+    int rc64 = pthread_setschedparam(pthread_self(), SCHED_FIFO, &test_sp);
+    if (rc64 == 0) {
+        int rc_rest = pthread_setschedparam(pthread_self(), orig_pol, &orig_sp);
+        if (rc_rest != 0) {
+            out->prio_64_setsched_allowed = false;
             out->has_aid_priority = false;
+            errno = rc_rest;
+            return -1;
         }
+        out->prio_64_setsched_allowed = true;
+        /* pthread_setschedparam(64) does NOT prove PROCMGR_AID_PRIORITY ownership directly
+         * (root or custom procnto -P privileged-priority thresholds also allow prio 64). */
+        out->has_aid_priority = false;
+    } else if (rc64 == EPERM || rc64 == EACCES) {
+        out->prio_64_setsched_allowed = false;
+        out->has_aid_priority = false;
     } else {
-        out->has_aid_priority = (geteuid() == 0);
+        out->prio_64_setsched_allowed = false;
+        out->has_aid_priority = false;
+        errno = rc64;
+        return -1;
     }
     return 0;
 }
@@ -240,21 +285,41 @@ int qtg_shim_drop_privileges_keep_priority(bool keep_aid_priority) {
             PROCMGR_ADN_NONROOT | PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK | PROCMGR_AID_PRIORITY,
             PROCMGR_AID_EOL);
     }
+    if (rc != 0) {
+        errno = (rc > 0) ? rc : EPERM;
+        return -1;
+    }
     if (geteuid() == 0) {
-        if (setuid(1000) != 0) {
+        gid_t drop_gid = (gid_t)1000;
+        if (setgroups(1, &drop_gid) != 0) {
+            return -1;
+        }
+        if (setgid(drop_gid) != 0) {
+            return -1;
+        }
+        if (setuid((uid_t)1000) != 0) {
+            return -1;
+        }
+        if (geteuid() != (uid_t)1000 || getegid() != drop_gid || setuid(0) == 0) {
+            errno = EPERM;
             return -1;
         }
     }
     if (!keep_aid_priority) {
-        TraceEvent(_NTO_TRACE_INSERTSUSEREVENT, 0x122U, (uint32_t)getpid(), 63U);
+        TraceEvent(_NTO_TRACE_INSERTSUSEREVENT, QTG_SYS_ABILITY_CAP,
+                   (uint32_t)getpid(), QTG_USER_MAGIC_TAG | 63U);
     }
-    return rc;
+    return 0;
 }
 
 int qtg_shim_configure_sporadic(uint32_t pid, uint32_t tid, uint32_t normal_prio,
                                 uint32_t low_prio, uint32_t repl_period_ms,
                                 uint32_t init_budget_ms, uint32_t max_repl) {
-    (void)pid;
+    /* On native QNX, pthread_setschedparam(pthread_self(), ...) applies to the calling thread only */
+    if (pid != 0U && pid != (uint32_t)getpid()) {
+        errno = EINVAL;
+        return -1;
+    }
     (void)tid;
     struct sched_param sp;
     memset(&sp, 0, sizeof(sp));
@@ -265,7 +330,12 @@ int qtg_shim_configure_sporadic(uint32_t pid, uint32_t tid, uint32_t normal_prio
     sp.sched_ss_init_budget.tv_sec = (time_t)(init_budget_ms / 1000U);
     sp.sched_ss_init_budget.tv_nsec = (long)((init_budget_ms % 1000U) * 1000000U);
     sp.sched_ss_max_repl = (int)max_repl;
-    return pthread_setschedparam(pthread_self(), SCHED_SPORADIC, &sp);
+    int rc = pthread_setschedparam(pthread_self(), SCHED_SPORADIC, &sp);
+    if (rc != 0) {
+        errno = rc;
+        return -1;
+    }
+    return 0;
 }
 
 void qtg_shim_trace_marker(uint32_t cpu, uint32_t user_ev_id, uint32_t arg1, uint32_t arg2) {
@@ -377,15 +447,18 @@ typedef struct sim_msg_slot {
     uint32_t client_pid;
     uint32_t client_tid;
     uint32_t client_prio;
+    int      client_scoid;
     int      chid;
     uint8_t  req[SIM_MSG_BUF_SZ];
     size_t   req_len;
+    size_t   orig_req_len;
     uint8_t  rep[SIM_MSG_BUF_SZ];
     size_t   rep_len;
     bool     received;
     bool     replied;
     bool     timed_out;
     int64_t  reply_status;
+    int      reply_errno;
 } sim_msg_slot_t;
 
 typedef struct sim_channel {
@@ -538,8 +611,8 @@ uint32_t qtg_shim_register_proc(uint32_t pid_hint, const char *name, bool has_ai
     return pid;
 }
 
-void qtg_shim_register_thread(uint32_t pid, uint32_t tid, const char *name,
-                              uint32_t base_priority, uint32_t cpu) {
+int qtg_shim_register_thread(uint32_t pid, uint32_t tid, const char *name,
+                             uint32_t base_priority, uint32_t cpu) {
     pthread_mutex_lock(&g_sim.mu);
     sim_thread_t *t = sim_find_thread_locked(pid, tid);
     if (!t && g_sim.thread_count < SIM_MAX_THREADS) {
@@ -562,6 +635,7 @@ void qtg_shim_register_thread(uint32_t pid, uint32_t tid, const char *name,
                                      sim_tick_locked(1000ULL));
     }
     pthread_mutex_unlock(&g_sim.mu);
+    return t ? 0 : -1;
 }
 
 int qtg_shim_channel_create(uint32_t owner_pid, uint32_t owner_tid,
@@ -625,9 +699,9 @@ int qtg_shim_connect_detach(int coid) {
     return -1;
 }
 
-int qtg_shim_msg_send(uint32_t caller_pid, uint32_t caller_tid, int coid,
-                      const void *smsg, size_t sbytes, void *rmsg, size_t rbytes,
-                      uint32_t timeout_ms) {
+int64_t qtg_shim_msg_send(uint32_t caller_pid, uint32_t caller_tid, int coid,
+                          const void *smsg, size_t sbytes, void *rmsg, size_t rbytes,
+                          uint32_t timeout_ms) {
     pthread_mutex_lock(&g_sim.mu);
     sim_conn_t *cn = NULL;
     for (int i = 0; i < SIM_MAX_CONNS; i++) {
@@ -653,7 +727,9 @@ int qtg_shim_msg_send(uint32_t caller_pid, uint32_t caller_tid, int coid,
     slot->client_pid = caller_pid;
     slot->client_tid = caller_tid;
     slot->client_prio = cli_prio;
+    slot->client_scoid = coid; /* live connection identity, matches pulse scoid on receive */
     slot->chid = ch->chid;
+    slot->orig_req_len = smsg ? sbytes : 0U;
     if (smsg && sbytes > 0U) {
         size_t cp = (sbytes > SIM_MSG_BUF_SZ) ? SIM_MSG_BUF_SZ : sbytes;
         memcpy(slot->req, smsg, cp);
@@ -688,24 +764,35 @@ int qtg_shim_msg_send(uint32_t caller_pid, uint32_t caller_tid, int coid,
         wait_rc = pthread_cond_timedwait(&g_sim.cv, &g_sim.mu, &abstime);
     }
 
-    int ret = -1;
+    int64_t ret = -1;
+    int out_err = 0;
     if (slot->replied) {
-        if (rmsg && rbytes > 0U && slot->rep_len > 0U) {
+        ret = slot->reply_status;
+        out_err = slot->reply_errno;
+        if (ret == 0 && rmsg && rbytes > 0U) {
+            /* Reject truncated replies: exact rep_bytes == expected_reply_len required */
+            if (slot->rep_len != rbytes) {
+                ret = -1;
+                out_err = EPROTO;
+            } else {
+                memcpy(rmsg, slot->rep, rbytes);
+            }
+        } else if (rmsg && rbytes > 0U && slot->rep_len > 0U) {
             size_t cp = (slot->rep_len < rbytes) ? slot->rep_len : rbytes;
             memcpy(rmsg, slot->rep, cp);
         }
-        ret = (int)slot->reply_status;
     } else {
         slot->timed_out = true;
         if (g_sim.tracing && (ch->flags & QTG_SHIM_CHF_UNBLOCK)) {
             qtg_kev_writer_write_simple(&g_sim.writer, cli_cpu, QTG_CLASS_COMM, QTG_COMM_SPULSE_UN,
                                         sim_tick_locked(5000ULL), (uint32_t)ch->chid, ch->owner_pid);
         }
-        errno = ETIMEDOUT;
+        out_err = ETIMEDOUT;
         ret = -1;
     }
     slot->used = false;
     pthread_mutex_unlock(&g_sim.mu);
+    if (ret < 0 && out_err != 0) errno = out_err;
     return ret;
 }
 
@@ -724,13 +811,15 @@ int64_t qtg_shim_msg_receive(uint32_t server_pid, uint32_t server_tid, int chid,
     }
 
     struct timespec abstime;
-    clock_gettime(CLOCK_REALTIME, &abstime);
-    uint32_t to = (timeout_ms > 0U) ? timeout_ms : 200U;
-    abstime.tv_sec  += (time_t)(to / 1000U);
-    abstime.tv_nsec += (long)((to % 1000U) * 1000000U);
-    if (abstime.tv_nsec >= 1000000000L) {
-        abstime.tv_sec++;
-        abstime.tv_nsec -= 1000000000L;
+    memset(&abstime, 0, sizeof(abstime));
+    if (timeout_ms > 0U) {
+        clock_gettime(CLOCK_REALTIME, &abstime);
+        abstime.tv_sec  += (time_t)(timeout_ms / 1000U);
+        abstime.tv_nsec += (long)((timeout_ms % 1000U) * 1000000U);
+        if (abstime.tv_nsec >= 1000000000L) {
+            abstime.tv_sec++;
+            abstime.tv_nsec -= 1000000000L;
+        }
     }
 
     while (1) {
@@ -740,6 +829,15 @@ int64_t qtg_shim_msg_receive(uint32_t server_pid, uint32_t server_tid, int chid,
             ch->pulse_head = (ch->pulse_head + 1U) % SIM_MAX_PULSES;
             ch->pulse_count--;
             if (msg && bytes >= sizeof(p)) memcpy(msg, &p, sizeof(p));
+            if (info) {
+                info->pid = 0U;
+                info->tid = 0U;
+                info->chid = (uint32_t)chid;
+                info->priority = 0U;
+                info->msglen = sizeof(p);
+                info->srcmsglen = sizeof(p);
+                info->scoid = p.scoid; /* live sender connection identity for pulse auth */
+            }
             if (g_sim.tracing) {
                 qtg_kev_writer_write_simple(&g_sim.writer, srv_cpu, QTG_CLASS_COMM, QTG_COMM_RPULSE,
                                             sim_tick_locked(3000ULL), (uint32_t)chid, server_pid);
@@ -766,7 +864,9 @@ int64_t qtg_shim_msg_receive(uint32_t server_pid, uint32_t server_tid, int chid,
                 info->tid = best->client_tid;
                 info->chid = (uint32_t)chid;
                 info->priority = best->client_prio;
-                info->msglen = best->req_len;
+                info->msglen = (best->req_len < bytes) ? best->req_len : bytes;
+                info->srcmsglen = best->orig_req_len;
+                info->scoid = best->client_scoid;
             }
             /* Compute inherited priority respecting _NTO_CHF_FIXED_PRIORITY & PROCMGR_AID_PRIORITY */
             uint32_t eff = srv ? srv->base_prio : 10U;
@@ -793,6 +893,11 @@ int64_t qtg_shim_msg_receive(uint32_t server_pid, uint32_t server_tid, int chid,
             int rcvid = best->rcvid;
             pthread_mutex_unlock(&g_sim.mu);
             return rcvid;
+        }
+        if (timeout_ms == 0U) {
+            pthread_mutex_unlock(&g_sim.mu);
+            errno = ETIMEDOUT;
+            return -1;
         }
         int wrc = pthread_cond_timedwait(&g_sim.cv, &g_sim.mu, &abstime);
         if (wrc != 0) {
@@ -843,7 +948,14 @@ int qtg_shim_msg_reply(uint32_t server_pid, uint32_t server_tid, int64_t rcvid,
 }
 
 int qtg_shim_msg_error(uint32_t server_pid, uint32_t server_tid, int64_t rcvid, int err) {
-    (void)err;
+    pthread_mutex_lock(&g_sim.mu);
+    for (int i = 0; i < SIM_MAX_PENDING; i++) {
+        if (g_sim.slots[i].used && (int64_t)g_sim.slots[i].rcvid == rcvid) {
+            g_sim.slots[i].reply_errno = err ? err : EIO;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_sim.mu);
     return qtg_shim_msg_reply(server_pid, server_tid, rcvid, -1, NULL, 0);
 }
 
@@ -887,8 +999,11 @@ int qtg_shim_probe_runtime(qtg_shim_aps_probe_t *out) {
     out->aps_supported = false;
     out->aps_errno = ENOSYS; /* Models QNX OS 8.0 APS removal */
     out->sporadic_supported = true;
-    out->has_aid_priority = true;
-    out->max_unpriv_priority = 63U;
+    out->running_as_root = (geteuid() == 0);
+    /* In POSIX host simulation, native QNX prio-64 / PROCMGR_AID_PRIORITY is NOT exercised */
+    out->prio_64_setsched_allowed = false;
+    out->has_aid_priority = false;
+    out->documented_unpriv_ceiling = 63U;
     struct utsname u;
     if (uname(&u) == 0) {
         snprintf(out->kernel_release, sizeof(out->kernel_release), "POSIX-sim (%.16s %.24s)",

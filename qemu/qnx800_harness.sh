@@ -32,7 +32,7 @@ QTraceGuard QNX OS 8.0 QEMU & CI Verification Harness
 Usage:
   $0 --check                 Check QNX SDP 8.0, /dev/kvm, SSH key, QEMU, and host build
   $0 --sim-ci                Run full deterministic POSIX CI + bundled live QNX 8.0 trace gates
-  $0 --boot-qemu             Build (mkqnximage) and launch QNX OS 8.0 KVM/TCG QEMU target
+  $0 --boot-qemu             Build (mkqnximage) and launch QNX OS 8.0 KVM QEMU target (QTG_ALLOW_TCG=1 for TCG)
   $0 --qnx-qemu <scenario>   Cross-compile, deploy to live QNX 8.0 QEMU, capture .kev & verify SLA
                              Scenarios: healthy | deadlock | prio-inversion | aid-cap | pulse-storm
 
@@ -44,6 +44,7 @@ Environment Variables:
   QTG_SSH_KEY       SSH private key     (default: \$HOME/.ssh/id_rsa)
   QTG_QEMU_CPUS     vCPU count          (default: 4)
   QTG_QEMU_RAM      VM memory           (default: 2G)
+  QTG_ALLOW_TCG     Allow software TCG  (default: 0; set 1 for serial-console TCG without KVM)
 EOF
 }
 
@@ -72,7 +73,7 @@ check_env() {
     if [[ -w /dev/kvm ]]; then
         log "Hardware KVM : WRITABLE (/dev/kvm enabled)"
     else
-        warn "Hardware KVM : NOT WRITABLE (/dev/kvm missing; QEMU will fall back to TCG)"
+        warn "Hardware KVM : NOT WRITABLE (/dev/kvm missing; --boot-qemu requires KVM or QTG_ALLOW_TCG=1 for serial-console TCG)"
     fi
 
     if [[ -f "${SSH_KEY}" ]]; then
@@ -131,15 +132,29 @@ run_sim_ci() {
             exit 1
         fi
         python3 "$ROOT_DIR/tools/qtg_report.py" "$OUT_DIR/ci_${scen}.json" "$OUT_DIR/ci_${scen}.html"
+        # The four source-diff demos must ALL produce compiler-verified applicable_source_diff patches;
+        # aps-legacy is advisory-only (SCHED_SPORADIC template), so it must NOT require a repo diff.
+        local patch_flags=(--allow-demo-diff --verify-cc)
+        case "$scen" in
+            deadlock|prio-inversion|aid-cap|pulse-storm) patch_flags+=(--require-source-diff) ;;
+        esac
         python3 "$ROOT_DIR/tools/qtg_ai_patch.py" "$OUT_DIR/ci_${scen}.json" \
-            --out-md "$OUT_DIR/ci_${scen}_patch.md" --out-json "$OUT_DIR/ci_${scen}_patch.json" --verify-cc >/dev/null
+            --out-md "$OUT_DIR/ci_${scen}_patch.md" --out-json "$OUT_DIR/ci_${scen}_patch.json" \
+            "${patch_flags[@]}" >/dev/null
         log "  [VERIFIED] '$scen' rejected (exit=2) + compiler-verified AI patch -> $OUT_DIR/ci_${scen}.html"
     done
 
     log "[4/4] Verifying bundled real QNX OS 8.0 KVM .kev captures (samples/qnx8_live/)..."
     if [[ -f "$ROOT_DIR/samples/qnx8_live/qnx8_healthy.kev" ]]; then
+        set +e
         "$ROOT_DIR/build/qtraceguard" check-sla "$ROOT_DIR/samples/qnx8_live/qnx8_healthy.kev" \
             --policy "$POLICY_FILE" --focus qtg --no-color >/dev/null
+        rc=$?
+        set -e
+        if [[ "$rc" -ne 0 ]]; then
+            echo "ERROR: Clean live QNX 8.0 healthy capture MUST exit exactly 0, got $rc" >&2
+            exit 1
+        fi
         for live_fail in deadlock prio-inversion aid-cap pulse-storm; do
             local lf="$ROOT_DIR/samples/qnx8_live/qnx8_${live_fail}.kev"
             [[ -f "$lf" ]] || continue
@@ -167,8 +182,25 @@ boot_qnx_qemu() {
         echo "  3. Run: source ~/qnx800/qnxsdp-env.sh" >&2
         exit 1
     fi
-    mkdir -p "$QEMU_WORKDIR"
     local pub_key="${SSH_KEY}.pub"
+    if [[ ! -f "${pub_key}" ]]; then
+        echo "ERROR: SSH public key '${pub_key}' not found. Run: ssh-keygen -t rsa -b 2048 -f \"${SSH_KEY}\" -N '' (or set QTG_SSH_KEY)." >&2
+        exit 1
+    fi
+    local kvm_flags=()
+    if [[ -w /dev/kvm ]]; then
+        kvm_flags=(-enable-kvm -cpu host)
+        log "Hardware KVM (/dev/kvm) ENABLED."
+    elif [[ "${QTG_ALLOW_TCG:-0}" == "1" ]]; then
+        kvm_flags=(-accel tcg -cpu Skylake-Client)
+        warn "/dev/kvm not writable; QTG_ALLOW_TCG=1 set -> falling back to QEMU TCG software emulation (note: guest sshd under --qnx-qemu requires KVM; use serial console or --sim-ci without KVM)."
+    else
+        echo "ERROR: /dev/kvm is not writable. The --boot-qemu / --qnx-qemu SSH workflow requires hardware KVM (QNX mkqnximage sshd is unsupported under software TCG)." >&2
+        echo "  - Run './qemu/qnx800_harness.sh --sim-ci' for zero-KVM CI verification, OR" >&2
+        echo "  - Set QTG_ALLOW_TCG=1 to explicitly opt into software TCG for serial-console testing." >&2
+        exit 1
+    fi
+    mkdir -p "$QEMU_WORKDIR"
     log "Building and launching QNX OS 8.0 QEMU x86_64 target in $QEMU_WORKDIR ..."
     log "SSH port forwarding: host:${TARGET_PORT} -> guest:22 (user-mode networking, zero brctl/root needed)"
     (
@@ -177,13 +209,6 @@ boot_qnx_qemu() {
             mkqnximage --type=qemu --arch=x86_64 --proc=procnto-smp-instr \
                 --cpu="${QEMU_CPUS}" --ram="${QEMU_RAM}" \
                 --ssh-ident="${pub_key}" --noprompt --force --build
-        fi
-        local kvm_flags=(-cpu max)
-        if [[ -w /dev/kvm ]]; then
-            kvm_flags=(-enable-kvm -cpu host)
-            log "Hardware KVM (/dev/kvm) ENABLED."
-        else
-            warn "/dev/kvm not writable; falling back to QEMU TCG software emulation."
         fi
         exec qemu-system-x86_64 \
             -smp "${QEMU_CPUS}" "${kvm_flags[@]}" -m "${QEMU_RAM}" \
@@ -229,24 +254,34 @@ run_qnx_qemu_scenario() {
     fi
 
     log "Deploying qtg-resmgr-node, qtg-probe & tracelogger to QNX 8.0 QEMU..."
+    # Stage into a directory whose NAME never contains "qtg" so tracelogger itself can never match
+    # the analyzer's `--focus qtg` process filter (which would pollute every focus-scoped metric).
+    local stage_dir="/tmp/stage_$$"
+    ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "mkdir -p ${stage_dir}"
     scp -q "${scp_opts[@]}" \
         "$ROOT_DIR/build-qnx-x86_64/qtg-resmgr-node" \
         "$ROOT_DIR/build-qnx-x86_64/qtg-probe" \
         "$QNX_TARGET/x86_64/usr/sbin/tracelogger" \
-        "${TARGET_USER}@${TARGET_HOST}:/tmp/"
+        "${TARGET_USER}@${TARGET_HOST}:${stage_dir}/"
 
     log "Running live qtg-probe and capturing wide-mode kernel trace via tracelogger (-w -s 1) during '${scen}'..."
-    ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "/tmp/qtg-probe --json --iters 200" \
+    ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "${stage_dir}/qtg-probe --json --iters 200" \
         > "$OUT_DIR/qnx8_probe.json"
     ssh "${ssh_opts[@]}" "${TARGET_USER}@${TARGET_HOST}" "
-        chmod +x /tmp/qtg-resmgr-node /tmp/qtg-probe /tmp/tracelogger
-        ln -sf /tmp/qtg-resmgr-node /tmp/qtg_sensor_rm
-        /tmp/tracelogger -w -s 1 -n 48 -f /dev/shmem/qtg_${scen}.kev &
+        STAGE=${stage_dir}
+        chmod +x \$STAGE/qtg-resmgr-node \$STAGE/qtg-probe \$STAGE/tracelogger
+        ln -sf \$STAGE/qtg-resmgr-node \$STAGE/qtg_sensor_rm
+        \$STAGE/tracelogger -w -s 1 -n 48 -f /dev/shmem/qtg_${scen}.kev &
         TL_PID=\$!
         sleep 0.08
-        /tmp/qtg_sensor_rm --scenario ${scen} --iters 12
+        \$STAGE/qtg_sensor_rm --scenario ${scen} --iters 12
         WK_RC=\$?
-        wait \$TL_PID || true
+        wait \$TL_PID
+        TL_RC=\$?
+        if [ \$TL_RC -ne 0 ]; then
+            echo \"ERROR: tracelogger failed with exit code \$TL_RC\" >&2
+            exit 1
+        fi
         exit \$WK_RC
     "
 
@@ -263,8 +298,15 @@ run_qnx_qemu_scenario() {
     local rc=$?
     set -e
     python3 "$ROOT_DIR/tools/qtg_report.py" "$OUT_DIR/qnx8_${scen}.json" "$OUT_DIR/qnx8_${scen}.html"
+    # Fault demonstrations must ALL produce a compiler-verified applicable_source_diff; a clean run
+    # (`healthy`) must stay diff-free and simply verify cleanly (asserted via exit 0 below).
+    local live_flags=(--allow-demo-diff --verify-cc)
+    case "$scen" in
+        deadlock|prio-inversion|aid-cap|pulse-storm) live_flags+=(--require-source-diff) ;;
+    esac
     python3 "$ROOT_DIR/tools/qtg_ai_patch.py" "$OUT_DIR/qnx8_${scen}.json" \
-        --out-md "$OUT_DIR/qnx8_${scen}_patch.md" --out-json "$OUT_DIR/qnx8_${scen}_patch.json" --verify-cc || true
+        --out-md "$OUT_DIR/qnx8_${scen}_patch.md" --out-json "$OUT_DIR/qnx8_${scen}_patch.json" \
+        "${live_flags[@]}"
     log "Interactive HTML dashboard generated at: $OUT_DIR/qnx8_${scen}.html (SLA exit=${rc})"
     return "$rc"
 }

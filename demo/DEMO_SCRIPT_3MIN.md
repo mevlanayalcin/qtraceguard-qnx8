@@ -1,26 +1,27 @@
-# QTraceGuard — < 3-Minute YouTube Demo Script (Target: ~2 min 35 sec)
+# QTraceGuard — 2:24 Live 1080p QNX OS 8.0 Demo Runsheet
 
-**Format:** 1080p 60fps studio presentation (`1920x1080`, `libx264 yuv420p`, `aac 192k`), synced neural voiceover (`en-US-AndrewNeural`), real live QNX OS 8.0 KVM captures (`samples/qnx8_live/`), rendered deterministically via `python3 demo/render_demo_video.py`.
+- **Published Public YouTube Demo:** https://youtu.be/3rKQGzK3-J0
+- **Format:** `1920x1080 @ 30fps`, `2:24` (`144.06s`), H.264 (`yuv420p`) + AAC (`48 kHz`), real live screen-captured terminal & Chrome sessions (zero static slides), synced neural voiceover (`en-US-AndrewNeural`).
+- **Target Device Shown Live:** **QNX OS 8.0 (`QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64`, `procnto-smp-instr`)** running under QEMU (`x86_64`), plus dual-architecture QNX SDP 8.0 `qcc` cross-compilation (`x86_64` & `aarch64le`).
+- **Note on YouTube Channel:** Hosted on solo entrant Mevlana Yalçın's dedicated demo upload channel (`Ela Yalçın`).
+- **Note on Video Timing & Offline Slide Script:** The published 2:24 YouTube video is 100% live screen-captured footage recorded on QNX OS 8.0 prior to the final pre-freeze hardening commit (so live terminal frames show the earlier `13/13` suite count; HEAD expands the suite to `55` C11 + `46` E2E + `55` ASan = `156/156` and adds `--no-markers` + native inversion comparison with remaining latency failures). `demo/render_demo_video.py` is a separate optional offline slide-deck utility and was NOT used for the published live screen-capture video.
 
 ---
 
-## Scene-by-Scene Runsheet
+## Scene-by-Scene Live Footage Timeline (`2:24` Total)
 
-1. **[0:00 – 0:22] Hook & Real QNX OS 8.0 Failure Modes (22s)**
-   - Visual: QTraceGuard Hero + Verified Live on `procnto-smp-instr` 2.8.0 (4 vCPU KVM) + 5 QNX OS 8.0 production traps.
-   - Voiceover: Introduces QTraceGuard as a fail-closed C11 `.kev` verifier, compiler-verified AI Patch Copilot, interactive HTML5/SVG Trace Studio, QEMU/KVM harness, and 7-module Codelab — 100% MIT clean-room.
+1. **[0:00 – 0:26] Live Native QNX SDP 8.0 Dual-Architecture `qcc` Cross-Compilation (26s)**
+   - Live terminal execution of `source ~/qnx800/qnxsdp-env.sh`, `make qnx-x86_64 qnx-aarch64` (`-std=c11 -D_QNX_SOURCE -O2 -Wall -Wextra -Werror`, 0 warnings), and `file` verification of both `x86-64` and `ARM aarch64` QNX ELF binaries (`/usr/lib/ldqnx-64.so.2`).
 
-2. **[0:22 – 0:48] Native QNX SDP 8.0 Builds, Live `qtg-probe` & Healthy 3-Process Trace (26s)**
-   - Visual: Real `qcc -Vgcc_ntox86_64` & `qcc -Vgcc_ntoaarch64le` 0-warning builds, live `qtg-probe` (`SchedCtl errno=89 ENOSYS`, `p50=2.58 us`), and live 3-process `qnx8_healthy.kev` + `/dev/qtg_sensor` `resmgr_attach` passing SLA (`exit 0`, `14,877` events, `p99=111.30 us`).
+2. **[0:26 – 0:54] Live QNX OS 8.0 Console (`uname -a`, `pidin`, `/tmp/qtg-probe --json`) (28s)**
+   - Live interactive QNX OS 8.0 root serial console showing `QNX noname 8.0.0 ... x86pc`, `pidin` running `procnto-smp-instr`, and live `/tmp/qtg-probe --json` confirming `qnx_native: true`, `aps_supported: false`, `aps_errno: 89 (ENOSYS)`, and `sporadic_supported: true`.
 
-3. **[0:48 – 1:18] Catching a Live 3-Process QNX OS 8.0 Deadlock + Interactive SVG Studio (30s)**
-   - Visual: Live `qnx8_deadlock.kev` catching `P4055062(qtg_sensor_rm) -> P4063256(qtg_planner_rm) -> P4059159(qtg_actuator_rm) -> P4055062` at `+101.454 ms` (`exit 2`, SARIF 2.1.0) paired with our live Interactive HTML5/SVG Trace Studio screenshot (`docs/dashboard_live_deadlock.png`).
+3. **[0:54 – 1:26] Live QNX OS 8.0 `tracelogger` Capture & 3-Process Deadlock SLA Gate (32s)**
+   - Live execution of `/tmp/tracelogger -w -s 1 -n 48` alongside 3-process `/tmp/qtg_sensor_rm --scenario deadlock`, pulling the live `556 KB` `.kev` capture from `/dev/shmem/`, and running host `./build/qtraceguard check-sla` catching the exact 3-PID `MsgSend` cycle (`exit 2`, SARIF 2.1.0 + JSON output).
+   - *(Note: the live demo captures a fresh `556 KB` TCG trace on camera; our bundled 4-vCPU KVM capture `samples/qnx8_live/qnx8_deadlock.kev` is `461 KB` / `471,407` bytes — see `samples/qnx8_live/README.md` for SHA256 hashes of all bundled captures.)*
 
-4. **[1:18 – 1:46] Live Priority-Inversion Traps: `_NTO_CHF_FIXED_PRIORITY` & `PROCMGR_AID_PRIORITY` Cap 63 (28s)**
-   - Visual: Live 4-process `qnx8_prio-inversion.kev` (`12/12`, `431.39 us`) and live non-root `setuid(1000)` `qnx8_aid-cap.kev` (capped at `eff_prio 63` by `procnto-smp-instr`, `12/12` caught) paired with `docs/dashboard_live_aid_cap.png`.
+4. **[1:26 – 1:54] Live Chrome Interactive HTML5/SVG Trace Studio (28s)**
+   - Live browser walkthrough of the generated dark-mode Trace Studio (`tools/qtg_report.py`): clicking a crimson process node in the SVG IPC Wait-For Graph to cross-filter tables, toggling per-CPU swimlane lanes, and inspecting the embedded AI Root-Cause & Patch Copilot diff.
 
-5. **[1:46 – 2:14] Neuro-Symbolic Compiler-Verified AI Patch Copilot (`qcc -Werror`) & APS Migration (28s)**
-   - Visual: `tools/qtg_ai_patch.py --verify-cc` generating syntax-highlighted unified C diffs verified `5/5` under real `qcc -Vgcc_ntox86_64 -Werror` (plus optional `--llm` compiler-in-the-loop repair), alongside `qtraceguard migrate-aps` generating QNX 8.0 `procmgr_ability()` + `SCHED_SPORADIC` code.
-
-6. **[2:14 – 2:38] 1/2/4 vCPU KVM Scaling, 58,000+ LibFuzzer Hardening & 7-Module Codelab Close (24s)**
-   - Visual: 1/2/4 vCPU KVM latency chart (`1185 us FAIL -> 144 us PASS`), `13/13` C11 + `13/13` E2E + `13/13` ASan/UBSan + `58,436` LibFuzzer runs (`0` crashes), fail-closed CI + 7-module Codelab (`codelab/index.md`) with 10-second zero-SDP Quick Start.
+5. **[1:54 – 2:24] Compiler-Verified AI Patch Copilot (`qcc -Werror`), `migrate-aps` & Full Test Suite (30s)**
+   - Live execution of `python3 tools/qtg_ai_patch.py ... --verify-cc` compiling patches under real QNX SDP 8.0 `qcc -Vgcc_ntox86_64 -Werror`, `qtraceguard migrate-aps` generating QNX 8.0 `SCHED_SPORADIC` + `procmgr_ability()` code, and `make test` passing 100%.

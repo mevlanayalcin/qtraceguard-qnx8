@@ -5,14 +5,23 @@
 [![QNX OS 8.0 Verified](https://img.shields.io/badge/QNX_OS_8.0-Live_KVM_Verified-10b981.svg)](benchmarks/QNX8_KVM_BENCHMARK.md)
 [![YouTube Demo (2:24 Live 1080p)](https://img.shields.io/badge/YouTube-Demo_Video_(2:24_Live)-ef4444.svg)](https://youtu.be/3rKQGzK3-J0)
 
-**Fail-Closed QNX OS 8.0 Kernel Trace (`.kev`) Verifier · Compiler-Verified AI Patch Copilot · Interactive HTML5/SVG Trace Studio · QEMU/KVM CI Harness · 7-Module Codelab**
+**Find the IPC request that blocked a QNX OS 8.0 pipeline, see the scheduling evidence and test a repair.**
 
-> **Watch the 2:24 Live 1080p Demo Video:** https://youtu.be/3rKQGzK3-J0  
-> Built for the **Devpost QNX Global Hackathon 2026** — targeting **Developer Tooling and Host Tools**, **Best Use of QNX-specific Technologies**, and **Best Codelab or Tutorial**.  
-> **Verified live on real QNX OS 8.0 (`QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc`, `procnto-smp-instr` 2.8.0) under 4-vCPU KVM**, cross-compiled with real QNX SDP 8.0 `qcc` (`x86_64` & `aarch64le`, `-Wall -Wextra -Werror`, 0 warnings).  
-> **100% MIT-licensed clean-room source** — redistributes **zero** proprietary BlackBerry QNX SDK headers, libraries, or OS images.
+A planner calls an actuator. The actuator calls back into the waiting sensor. At **101.454 ms** the three processes form a deadlock. QTraceGuard reconstructs this cycle from a kernel capture, reports the thread IDs and produces a patch for the demo workload.
 
----
+## Try it offline
+
+On Linux with a C11 compiler, Make, Git and Python 3.10+, run from the repository root.
+
+```bash
+make replay
+```
+
+Open **`out/replay/index.html`** locally. Choose **prio-inversion** and compare the two reports. With markers, the channel flag is visible. With kernel events alone, the verifier reports the missing priority boost and leaves the cause open. Both show 12 inversions.
+
+The command checks [five capture hashes](samples/qnx8_live/README.md) and ten expected outcomes. The four faulty workloads should fail their SLA. A parse error, wrong diagnosis or unexpected pass stops the replay. The HTML reports and [Codelab](codelab/index.md) work without the QNX SDK or an AI account.
+
+[Watch the live QNX demo](https://youtu.be/3rKQGzK3-J0) · [Inspect the repair evidence](benchmarks/QNX8_KVM_BENCHMARK.md) · [CI runs](https://github.com/mevlanayalcin/qtraceguard-qnx8/actions)
 
 ## Live QNX OS 8.0 Interactive Trace Studio
 
@@ -22,29 +31,17 @@
 
 ---
 
-## Try on Real QNX OS 8.0 Kernel Traces in 10 Seconds (Zero QNX SDP Required)
+## Test a repair in the POSIX simulation
 
-We bundle **5 clean-room binary `.kev` captures** recorded directly from live multi-process QNX OS 8.0 (`procnto-smp-instr`) in [samples/qnx8_live/](samples/qnx8_live/):
+Verify the complete **detect → generate real `unified_diff` → `git apply` → rebuild → re-verify PASS (`exit 2 → exit 0`)** loop in a disposable workspace using the host POSIX simulation:
 
 ```bash
-make host
-
-# 1. Live 3-process healthy QNX 8.0 pipeline + /dev/qtg_sensor resmgr -> PASS (exit 0)
-./build/qtraceguard check-sla samples/qnx8_live/qnx8_healthy.kev \
-    --policy qemu/sla_policy.json --focus qtg
-
-# 2. Live 3-process MsgSend deadlock (qtg_sensor_rm -> qtg_planner_rm -> qtg_actuator_rm -> qtg_sensor_rm) -> FAIL (exit 2)
-./build/qtraceguard check-sla samples/qnx8_live/qnx8_deadlock.kev \
-    --policy qemu/sla_policy.json --focus qtg \
-    --json out/qnx8_deadlock.json --sarif out/qnx8_deadlock.sarif ; echo "Exit: $?"
-
-# 3. Compiler-verified AI Root-Cause & QNX 8.0 C Patch Copilot (--verify-cc enforces -Werror)
-python3 tools/qtg_ai_patch.py out/qnx8_deadlock.json \
-    --out-md out/qnx8_deadlock_patch.md --verify-cc
-
-# 4. Standalone Interactive HTML5/SVG Trace Studio (clickable nodes, CPU toggles, sortable tables, diff copy)
-python3 tools/qtg_report.py out/qnx8_deadlock.json out/qnx8_deadlock.html
+make verify-repair-loop
 ```
+
+The experiment verifies the emitted source changes in a temporary directory. For a manual walkthrough, see [Lab 3](codelab/03-deadlock-lab.md). On external workloads the default output is advisory. The explicit `--allow-demo-diff` option is for this repository’s workload only.
+
+*(Note on GitHub Code Scanning alerts: when GitHub Code Scanning is enabled, `QTG001` / `QTG004` SARIF alerts emitted by CI from `samples/qnx8_live/qnx8_deadlock.kev` are intentional demonstration output.)*
 
 ---
 
@@ -52,11 +49,11 @@ python3 tools/qtg_report.py out/qnx8_deadlock.json out/qnx8_deadlock.html
 
 Safety-critical QNX OS 8.0 systems (automotive ADAS/cockpit, medical robotics, industrial control) rely on synchronous microkernel message passing (`MsgSend`/`MsgReceive`/`MsgReply`), Resource Managers (`iofunc_*`), priority inheritance, and deterministic scheduling. Five real QNX OS 8.0 failure modes routinely slip past unit tests into integration:
 
-1. **Synchronous Multi-Process IPC Deadlock Cycles:** An upstream callback (`qtg_sensor_rm -> qtg_planner_rm -> qtg_actuator_rm -> qtg_sensor_rm`) deadlocks all processes in `STATE_SEND`/`STATE_REPLY`.
-2. **`_NTO_CHF_FIXED_PRIORITY` Priority-Inversion Traps:** Disables QNX message-driven priority inheritance on a channel, letting mid-priority tasks preempt safety servers (`12/12` caught live on QNX 8.0, `431.39 µs` preemption).
-3. **`PROCMGR_AID_PRIORITY` Unprivileged Ceiling (`63`):** Empirically verified on live QNX OS 8.0 `procnto-smp-instr`: when a `prio=120` client sends `MsgSend()` to a non-root (`setuid(1000)`) server lacking `PROCMGR_AID_PRIORITY`, **the kernel caps inherited priority at exactly `63`** — exposing the server to preemption by priority `64..119` tasks (`12/12` caught live in `qnx8_aid-cap.kev`). QTraceGuard detects both traps **even on third-party QNX traces with zero custom markers**!
-4. **Pulse Queue Saturation & Fail-Closed CI Safety:** Detects undrained `MsgSendPulse()` queues (`40 sent / 4 recv` in `qnx8_pulse-storm.kev`) AND fails closed (`exit 2`) on empty traces, dropped `tracelogger` buffers, table overflow, or misspelled `--focus` filters.
-5. **QNX 7.1 APS → QNX OS 8.0 `SCHED_SPORADIC` Migration:** QNX OS 8.0 omits legacy `[module=aps]` (`<sys/sched_aps.h>` removed; live `SchedCtl()` returns **`errno = 89 ENOSYS`** verified by `qtg-probe`). `qtraceguard migrate-aps` turns legacy APS `.kev` traces into compiler-verified QNX 8.0 `SCHED_SPORADIC` + `procmgr_ability()` C code with automatic `+20%` bankruptcy headroom.
+1. **Synchronous Multi-Process IPC Deadlock Cycles:** An upstream callback (`qtg_sensor_rm -> qtg_planner_rm -> qtg_actuator_rm -> qtg_sensor_rm`) deadlocks all processes in `STATE_SEND`/`STATE_REPLY` (detected cleanly with explicit `ch:` vs `rcvid:` provenance and truncated-chain guards).
+2. **`_NTO_CHF_FIXED_PRIORITY` Priority-Inversion Traps:** Disables QNX message-driven priority inheritance on a channel, letting mid-priority tasks preempt safety servers (`12` inversions caught live in `qnx8_prio-inversion.kev`, `max 435.78 µs` preemption; classified as `FIXED_PRIORITY_CHANNEL` with markers and honestly as `NO_INHERITANCE_OBSERVED` under `--no-markers`).
+3. **Priority ceiling.** In the recorded workload, the client runs at 120 and the actuator reaches 63. QTraceGuard can observe a ceiling without inferring ability ownership from a trace.
+4. **Pulse Queue Saturation & Fail-Closed CI Safety:** Detects undrained `MsgSendPulse()` queues (`40 sent / 4 recv` in `qnx8_pulse-storm.kev`), fails with **`exit 1`** on truncated `.kev` bytes, orphan/unclosed combines, invalid clock metadata, malformed/misspelled SLA policy JSON, or unknown/malformed CLI flags, and fails closed with **`exit 2`** on SLA breaches, empty traces, explicit buffer-drop events (text mode does not infer losses from gaps in BUFFER sequence numbers), internal table overflow, zero-sample unobserved traces, or unmatched `--focus` filters (plus defensive fail-closed checks on `rep->alloc_failures` if dynamic sample allocation fails).
+5. **QNX 7.1 APS → QNX OS 8.0 `SCHED_SPORADIC` Migration:** QNX OS 8.0 omits legacy `[module=aps]` (`<sys/sched_aps.h>` removed; live `SchedCtl()` returns **`errno = 89 ENOSYS`** verified by `qtg-probe`). `qtraceguard migrate-aps` and `tools/qtg_ai_patch.py` emit an advisory QNX 8.0 `SCHED_SPORADIC` + `procmgr_ability()` C template (syntax-checked under `-Werror`, with an initial `+20%` heuristic bankruptcy headroom and caller-supplied `worker_tids[]` for admission analysis).
 
 ---
 
@@ -64,78 +61,88 @@ Safety-critical QNX OS 8.0 systems (automotive ADAS/cockpit, medical robotics, i
 
 ```mermaid
 flowchart TB
-    subgraph Target["Target Layer (Live Multi-Process QNX OS 8.0 KVM/RPi5 OR Portable POSIX Simulation)"]
+    subgraph Target["Target Layer (Live Multi-Process QNX OS 8.0 KVM/QEMU OR Portable POSIX Simulation)"]
         S["qtg_sensor_rm\n(/dev/qtg_sensor iofunc_* ResMgr)"] -->|"MsgSend (ch:1)"| P["qtg_planner_rm\n(Trajectory ResMgr)"]
         P -->|"MsgSend (ch:1)"| A["qtg_actuator_rm\n(Brake/Torque ResMgr)"]
-        PR["qtg-probe\n(Live SchedCtl ENOSYS / prio-64 / IPC Bench)"]
+        PR["qtg-probe\n(Live SchedCtl ENOSYS / prio_64 / IPC Bench)"]
         K["procnto-smp-instr + tracelogger -w\n(or POSIX Binary .kev Emitter)"]
     end
 
     K -->|"16-byte traceevent_t .kev\n(or traceprinter .txt)"| CLI["qtraceguard (Zero-Dep Host C11 CLI)"]
 
     subgraph Engine["Fail-Closed Deterministic Verification Engine (src/host/)"]
-        KEV["qtg_kev.c\nTRACE_HEADER_BEGIN..END + syspage\nPer-CPU 64-bit CONTROL_TIME & CB/CC/CE\nBig/Little Endian + traceprinter"]
-        ANA["qtg_analyzer.c\nDFS Multi-Process Deadlock Cycles\nZero-Marker & Marked PI / AID-63 Detection\nSMP-Aware Dispatch & IPC RTT Percentiles\nPulse Backlog & APS -> SCHED_SPORADIC"]
+        KEV["qtg_kev.c\nStrict TRACE_HEADER_BEGIN..END + syspage\nPer-CPU 64-bit CONTROL_TIME & CB/CC/CE Integrity\nBig/Little Endian + traceprinter"]
+        ANA["qtg_analyzer.c\nDFS Multi-Process Deadlock Cycles\nObserved-Kernel THRUNNING PI / AID-63 (--no-markers)\nFail-Closed Overflow/Drop/Policy/Unobserved Gates\nPulse Backlog & APS -> SCHED_SPORADIC"]
     end
 
     CLI --> KEV --> ANA
-    ANA --> O1["Fail-Closed SLA Gate (Exit 0 / 2) & PR diff"]
+    ANA --> O1["Fail-Closed SLA Gate (Exit 0 / 2) & PR Relative diff"]
     ANA --> O2["SARIF 2.1.0 (GitHub Code Scanning)"]
     ANA --> O3["tools/qtg_report.py\n(Interactive HTML5/SVG Trace Studio)"]
-    ANA --> O4["tools/qtg_ai_patch.py\n(Neuro-Symbolic AI Patch Copilot\n+ qcc/gcc -Werror Compiler Loop)"]
-    O4 -.->|"Embedded Diffs"| O3
+    ANA --> O4["tools/qtg_ai_patch.py\n(git apply + qcc/gcc -Werror Source-Diff\n& Advisory Snippet Copilot)"]
+    O4 -.->|"Inline Unverified Previews"| O3
 ```
 
 ---
 
-## Verified Live on Real QNX OS 8.0 KVM & Hardened with LibFuzzer
+## What we measured
 
-Full empirical results & raw JSON telemetry: [**benchmarks/QNX8_KVM_BENCHMARK.md**](benchmarks/QNX8_KVM_BENCHMARK.md)
+| Check | Result |
+| --- | --- |
+| Replay | Five QNX OS 8.0 recordings, each checked with and without user markers |
+| Cross-build | QNX SDP 8.0 `qcc -Werror` for x86_64 and AArch64 |
+| Native execution | QNX OS 8.0 x86_64 in QEMU TCG. All five workloads completed, including the expected deadlock timeout. |
+| Repair | POSIX deadlock and inversion scenarios changed from exit 2 to exit 0. The native QNX experiment went from 15 actuator inversion windows to zero with 12/12 requests completed in both runs. Both exceeded latency limits. |
+| Tests | 55 C tests, 46 end-to-end tests, the same 55 C tests under ASan/UBSan |
+| Fuzzing | 2,287 executions from six seeds with a 1 MiB input limit. No crash in this run. |
 
-| Verification Layer | Command / Target | Real Observed Result |
-| :--- | :--- | :--- |
-| **Native QNX SDP 8.0 Cross-Builds** | `make qnx-x86_64 && make qnx-aarch64` (`qcc -Wall -Wextra -Werror`) | **0 warnings, 0 errors** on both `x86_64` & `aarch64le` |
-| **Live 5-Scenario Multi-Process QNX 8.0** | `./qemu/qnx800_harness.sh --qnx-qemu <scen>` (`procnto-smp-instr`) | `healthy` **PASS (0)**; `deadlock`, `prio-inversion`, `aid-cap`, `pulse-storm` **FAIL (2)** |
-| **1 / 2 / 4 vCPU KVM SMP Scaling** | `qtg-probe` + `tracelogger` on `procnto-smp-instr` (2.80 GHz) | `1 vCPU`: max `1185.38 µs` (FAIL) → `2 vCPU`: `144.37 µs` (PASS) → `4 vCPU`: `218.65 µs` (PASS) |
-| **Compiler-Verified AI Patches** | `tools/qtg_ai_patch.py ... --verify-cc` (real `qcc -Vgcc_ntox86_64 -Werror`) | **6/6 patches compile with 0 errors** (`deadlock`, `prio-inversion`, `aid-cap`, `pulse-storm`, `aps-legacy`, `smp-runmask`) |
-| **C11 Unit + E2E + ASan/UBSan Suite** | `make test && make asan` | **13/13 C11 unit** + **13/13 E2E** (incl. 5 live QNX 8.0 `.kev` & fail-closed) + **13/13 ASan/UBSan** + **3/3 `#ifdef __QNX__`** |
-| **LibFuzzer + ASan + UBSan Hardening** | `make fuzz` (binary `.kev` + `traceprinter` + JSON/SARIF, `-max_len=327680`) | **47,642** initial + **10,794** full-length seeded runs, **0 crashes, 0 UB, 0 leaks** |
+See [measurements and limitations](benchmarks/QNX8_KVM_BENCHMARK.md) and [machine-readable evidence](benchmarks/qnx8_closed_loop_repair.json).
 
----
+## Check your own application
 
-## Bring Your Own QNX OS 8.0 `.kev` Trace
+On a QNX OS 8.0 target with an instrumented kernel, record a short trace.
 
-Already running a QNX OS 8.0 target? Capture a trace and verify your own processes in 2 commands:
+```sh
+tracelogger -w -s 1 -n 48 -f /dev/shmem/my_app.kev
+```
+
+Transfer the recording to the Linux host as `my_app.kev`. Replace `my_app` with the process name. Exit 2 can also mean insufficient evidence. Inspect the violation list before changing source.
 
 ```bash
-# On QNX OS 8.0 target (booted with procnto-smp-instr):
-tracelogger -w -s 1 -n 48 -f /dev/shmem/my_app.kev
-
-# Pull to Linux/macOS host and run fail-closed SLA gate + AI Patch Copilot:
-./build/qtraceguard check-sla my_app.kev --policy qemu/sla_policy.json --focus my_app \
-    --json out/my_app.json --sarif out/my_app.sarif
-python3 tools/qtg_report.py out/my_app.json out/my_app.html
-python3 tools/qtg_ai_patch.py out/my_app.json --out-md out/my_app_patch.md --verify-cc
+(
+  set -eu
+  make host
+  rm -f out/my_app.{json,sarif,html} out/my_app_patch.md
+  rc=0
+  ./build/qtraceguard check-sla my_app.kev --policy qemu/sla_policy.json --focus my_app \
+      --no-markers --json out/my_app.json --sarif out/my_app.sarif || rc=$?
+  case "$rc" in 0|2) ;; *) exit "$rc" ;; esac
+  test -s out/my_app.json && test -s out/my_app.sarif || exit 1
+  python3 tools/qtg_report.py out/my_app.json out/my_app.html
+  python3 tools/qtg_ai_patch.py out/my_app.json --out-md out/my_app_patch.md --verify-cc
+  exit "$rc"
+)
 ```
 
-*(Optional Compiler-in-the-Loop LLM mode: set `QTG_LLM_API_KEY` or `OPENAI_API_KEY`, plus optional `QTG_LLM_BASE_URL` / `QTG_LLM_MODEL`, and add `--llm --verify-cc`. Every synthesized C patch is compiled with `qcc`/`gcc -Werror` with automatic compiler-error feedback repair; offline runs remain 100% air-gapped deterministic.)*
+*(For third-party traces, `tools/qtg_ai_patch.py` emits grounded `patch_kind: "advisory_snippet"` C remedies checked under `-Wall -Wextra -Werror` instead of inventing fake file paths. Optional Compiler-in-the-Loop LLM mode: set `OPENAI_API_KEY` for `https://api.openai.com/v1` or explicit `QTG_LLM_API_KEY` with an `https://` `QTG_LLM_BASE_URL` / `QTG_LLM_MODEL` and pass `--llm --verify-cc`, which fails closed if unconfigured; without `--llm`, offline runs remain 100% air-gapped deterministic.)*
 
 ---
 
 ## Full Build, Test & Native QEMU Commands
 
 ```bash
-# Local host build, full test suite (13 C11 + 13 E2E + 3 QNX stub checks), sanitizers & fuzzing
+# Local host build, full test suite (55 C11 + 46 E2E + 3 QNX stub checks), closed-loop repair, sanitizers & 1 MiB fuzzing
 make host
 make test
+make verify-repair-loop
 make asan
-make fuzz FUZZ_TIME=30
+make fuzz FUZZ_TIME=45 FUZZ_MAX_LEN=1048576
 ./qemu/qnx800_harness.sh --sim-ci
 
-# Native QNX OS 8.0 KVM workflow (requires free myQNX QNX Everywhere SDP 8.0)
+# Native QNX OS 8.0 KVM/QEMU workflow (requires free myQNX QNX Everywhere SDP 8.0 + /dev/kvm; set QTG_ALLOW_TCG=1 for serial-console TCG)
 source ~/qnx800/qnxsdp-env.sh
 make qnx-x86_64 qnx-aarch64
-./qemu/qnx800_harness.sh --boot-qemu              # Terminal 1: builds & boots KVM QNX 8.0 VM
+./qemu/qnx800_harness.sh --boot-qemu              # Terminal 1: builds & boots KVM QNX 8.0 VM (QTG_ALLOW_TCG=1 for TCG)
 ./qemu/qnx800_harness.sh --qnx-qemu deadlock      # Terminal 2: deploys 3-proc workload, captures .kev & verifies SLA
 ```
 
@@ -160,19 +167,20 @@ Start the complete hands-on tutorial: [**codelab/index.md**](codelab/index.md)
 | Path | Description |
 | :--- | :--- |
 | `include/` | Clean-room C11 headers (`qtg_kev.h`, `qtg_analyzer.h`, `qtg_rtos_shim.h`, `qtg_resmgr_demo.h`) |
-| `src/host/` | Binary `.kev` & `traceprinter` codec (`qtg_kev.c`), fail-closed verifier (`qtg_analyzer.c`), CLI (`main.c`) |
+| `src/host/` | Fail-closed binary `.kev` & `traceprinter` codec (`qtg_kev.c`), raw-kernel verifier (`qtg_analyzer.c`), strict CLI (`main.c`) |
 | `src/target/` | Dual-target QNX 8.0 / POSIX shim (`qtg_rtos_shim.c`), multi-process `iofunc_*` workload (`qtg_resmgr_node.c`), live probe (`qtg_probe.c`) |
-| `tools/qtg_report.py` | Zero-dependency interactive HTML5/SVG Trace Studio (clickable nodes, CPU lane toggles, sortable tables, diff copy) |
-| `tools/qtg_ai_patch.py` | Neuro-symbolic AI Root-Cause & Compiler-Verified QNX OS 8.0 C Patch Copilot (`--verify-cc`, optional `--llm`) |
-| `samples/qnx8_live/` | **5 clean-room live multi-process QNX OS 8.0 KVM `.kev` traces** for instant zero-SDP verification |
-| `benchmarks/` | Live 1/2/4 vCPU KVM SMP scaling telemetry JSONs & full verification report (`QNX8_KVM_BENCHMARK.md`) |
-| `qemu/` | Reproducible QNX 8.0 `mkqnximage` KVM CI harness (`qnx800_harness.sh`), `mkifs` buildfile (`qtg_qnx8.build`), `sla_policy.json` |
+| `tools/qtg_replay.py` | Hash-checked capture comparison with failure-specific SLA checks and links to ten trace views |
+| `tools/qtg_report.py` | Zero-dependency interactive HTML5/SVG Trace Studio (clickable nodes, CPU lane toggles, sortable tables, evidence badges, diff copy) |
+| `tools/qtg_ai_patch.py` | Neuro-symbolic AI Root-Cause & `git apply` + `qcc`/`gcc -Werror` Patch Copilot (`applicable_source_diff` & `advisory_snippet`) |
+| `samples/qnx8_live/` | **5 clean-room live multi-process QNX OS 8.0 KVM `.kev` traces** (with SHA-256 manifest) for instant zero-SDP verification |
+| `benchmarks/` | Live 1/2/4 vCPU KVM SMP telemetry, live QNX OS 8.0 closed-loop repair JSON & full report (`QNX8_KVM_BENCHMARK.md`) |
+| `qemu/` | Reproducible QNX 8.0 `mkqnximage` KVM/TCG CI harness (`qnx800_harness.sh`), `mkifs` buildfile (`qtg_qnx8.build`), `sla_policy.json` |
 | `cmake/` | Clean-room QNX SDP 8.0 CMake cross-compilation toolchain (`qnx800-toolchain.cmake`) |
-| `tests/` | 13 C11 unit tests (`test_runner.c`), 13 Python E2E tests (`test_e2e.py`), LibFuzzer harness (`fuzz_kev.c`), clean-room `#ifdef __QNX__` compile stubs |
-| `.github/workflows/` | Automated CI (`qnx-ci.yml`): build, `qnx-compile-check`, tests, ASan/UBSan, LibFuzzer, AI patch verify & SARIF upload |
+| `tests/` | 55 C11 unit tests (`test_runner.c`), 46 Python E2E tests (`test_e2e.py`), 1 MiB LibFuzzer harness (`fuzz_kev.c`) + text seed (`fuzz_seeds/`), clean-room `#ifdef __QNX__` compile stubs |
+| `.github/workflows/` | Automated CI (`qnx-ci.yml`): build, `qnx-compile-check`, tests, closed-loop repair, ASan/UBSan, CMake/CTest, 1 MiB LibFuzzer, AI patch verify & SARIF upload |
 | `codelab/` | Complete 7-module QNX OS 8.0 hands-on tutorial + coding exercises + quiz |
 | `docs/` | Rendered high-DPI screenshots of live QNX OS 8.0 interactive dashboards |
-| `demo/` | `< 3 min` YouTube demo script (`DEMO_SCRIPT_3MIN.md`) & deterministic studio video renderer |
+| `demo/` | `< 3 min` live YouTube demo runsheet (`DEMO_SCRIPT_3MIN.md`) & optional offline slide-deck script (`render_demo_video.py`) |
 
 ---
 

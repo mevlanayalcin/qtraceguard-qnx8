@@ -15,15 +15,21 @@ flowchart LR
     Q --> R4["AI Patch Copilot (--verify-cc)"]
 ```
 
-## Run on Real QNX OS 8.0 Kernel Traces in 10 Seconds (Zero SDP Needed)
+## Start with the recordings
+
+From the repository root on Linux, run each command separately.
 
 ```bash
-make host
-./build/qtraceguard check-sla samples/qnx8_live/qnx8_deadlock.kev \
-    --policy qemu/sla_policy.json --focus qtg --json out/dl.json
-python3 tools/qtg_ai_patch.py out/dl.json --out-md out/dl_patch.md --verify-cc
-python3 tools/qtg_report.py out/dl.json out/dl.html
+make replay
 ```
+
+Open `out/replay/index.html`. Find the deadlock at +101.454 ms. Does turning off user markers change the directed cycle? Look for the same three PIDs in the same order. Then compare the **prio-inversion** cards. Which claim needs a user marker?
+
+```bash
+make verify-repair-loop
+```
+
+The second command exercises the POSIX simulation. It applies patches in a temporary directory, rebuilds the workload and checks for successful forward replies. The native QNX experiment and its remaining latency violations are documented [separately](../benchmarks/QNX8_KVM_BENCHMARK.md).
 
 ## What You Will Learn
 

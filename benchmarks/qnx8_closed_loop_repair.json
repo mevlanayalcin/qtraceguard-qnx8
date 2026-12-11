@@ -1,0 +1,541 @@
+{
+  "target": "QNX OS 8.0.0 x86_64, instrumented kernel, QEMU TCG, two vCPUs, 1 GiB",
+  "experiment": "Two consecutive runs in one VM snapshot. Same 12-request priority workload, tracelogger -w -s 2 -n 96. Timing on this software emulator cannot predict hardware latency.",
+  "repair": "QTG-FIX-FIXED-PRIO, generated from bundled qnx8_prio-inversion.kev, applied with git apply in an isolated copy. Both versions built with qcc -Vgcc_ntox86_64 -Werror.",
+  "patch_sha256": "3023aae66f19f6d9dc6fafa6970be1b2b12f2fec1f28e262b0fb52b9d9903026",
+  "verification": "Guest and host cksum and lengths cross-checked. SHA-256 computed on host only. Each trace checked twice with --focus qtg and qemu/sla_policy.json. Exit and dispatch/IPC metrics compared with traceprinter -n.",
+  "source_sha256": {
+    "src/host/main.c": "e2a0e4ebe51dcb84a071560590dc19c246a6525bce9217688d716a0cc52a0995",
+    "src/host/qtg_analyzer.c": "cc404e50fc907a2f5c915a4d472c0a91eec84c47d38437a6ec80cfd70b0f67e2",
+    "src/host/qtg_kev.c": "275c8ea5abbd9600f944fd0a7bb5d15947bc16e125322db8fdbf51e2f159f6aa",
+    "src/target/qtg_probe.c": "304716a4f474adc9917af205901543352dc3fb24678ecfc53603ff9a7a72d82f",
+    "src/target/qtg_resmgr_node.c": "f26ec2ac9e79d244770d225dcfa9116f3eef97a7d6b8084e423fae0be96a80c8",
+    "src/target/qtg_rtos_shim.c": "602864a233be0f9c202c020b2988621b92524b627d485b75756524ed17673004",
+    "include/qtg_analyzer.h": "7645a896e32d9d9ca262681fe6730a893fd480aa7a58ab1068d5e79b4701dd82",
+    "include/qtg_kev.h": "d0546df30cfee5e8090aae75d0252781cba0a12abceaa251447644699be8afd2",
+    "include/qtg_resmgr_demo.h": "679a1bc05ef473572428ab6e5a1a90b3c12bd0c55eb6640735402c7cbc2a369f",
+    "include/qtg_rtos_shim.h": "fcb64b6113f2022769f8e1804cef04294e194b03c9be5592f8ff9192b3b1ab0b"
+  },
+  "before": {
+    "sha256": "e23a1c451a93ad87cd0c1bc82fae9f56f3be68271e4f587280d0e304c00f962d",
+    "size_bytes": 763345,
+    "decoded_events": 19572,
+    "duration_ns": 1997741861,
+    "modes": {
+      "standard": {
+        "exit_code": 2,
+        "inversions": 16,
+        "kinds": {
+          "FIXED_PRIORITY_CHANNEL": 15,
+          "CLASSIC_PREEMPT": 1
+        },
+        "deadlocks": 0,
+        "violations": [
+          "DISPATCH MAX LATENCY: 5757.05 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 1366.99 us exceeds limit 150 us",
+          "IPC RTT MAX: 20524.31 us exceeds limit 2000 us",
+          "PRIORITY INVERSION: max window 748.95 us exceeds limit 100 us",
+          "_NTO_CHF_FIXED_PRIORITY TRAP: 15 priority-inversion event(s) on fixed-priority channel"
+        ]
+      },
+      "--no-markers": {
+        "exit_code": 2,
+        "inversions": 16,
+        "kinds": {
+          "NO_INHERITANCE_OBSERVED": 15,
+          "CLASSIC_PREEMPT": 1
+        },
+        "deadlocks": 0,
+        "violations": [
+          "DISPATCH MAX LATENCY: 5757.05 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 1366.99 us exceeds limit 150 us",
+          "IPC RTT MAX: 20524.31 us exceeds limit 2000 us",
+          "PRIORITY INVERSION: max window 748.95 us exceeds limit 100 us",
+          "OBSERVED NO-INHERITANCE PREEMPTION: 15 preemption(s) with unboosted server kernel priority (audit _NTO_CHF_FIXED_PRIORITY)"
+        ]
+      }
+    },
+    "timing": {
+      "dispatch_sample_count": 561,
+      "ipc_sample_count": 274,
+      "dispatch_p50_ns": 51261,
+      "dispatch_p95_ns": 530331,
+      "dispatch_p99_ns": 1366987,
+      "dispatch_max_ns": 5757052,
+      "ipc_rtt_p50_ns": 230862,
+      "ipc_rtt_p95_ns": 1186551,
+      "ipc_rtt_p99_ns": 5463073,
+      "ipc_rtt_max_ns": 20524311
+    },
+    "target_sha256": "d48964f2bc8f7461bd8c39cdf099cb1e49699797a5d181bc1dd114dd4ee69147",
+    "target_cksum": "1954067931 90264",
+    "trace_cksum": "799102411 763345",
+    "actuator": {
+      "pid": 438294,
+      "THRUNNING_by_priority": {
+        "10": 96,
+        "12": 40
+      }
+    },
+    "completed_requests": 12,
+    "workload_exit": 0,
+    "inversion_windows_by_server_pid": {
+      "438294": 15,
+      "1": 1
+    },
+    "actuator_windows_per_affected_request": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      2,
+      3
+    ]
+  },
+  "after": {
+    "sha256": "67d77cac0edd267bc6a38c0eeda49362b10d1d12a98828c886f9356deed06c7a",
+    "size_bytes": 750047,
+    "decoded_events": 19184,
+    "duration_ns": 1998506048,
+    "modes": {
+      "standard": {
+        "exit_code": 2,
+        "inversions": 0,
+        "kinds": {},
+        "deadlocks": 0,
+        "violations": [
+          "DISPATCH MAX LATENCY: 10198.82 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 2083.30 us exceeds limit 150 us",
+          "IPC RTT MAX: 18648.22 us exceeds limit 2000 us"
+        ]
+      },
+      "--no-markers": {
+        "exit_code": 2,
+        "inversions": 0,
+        "kinds": {},
+        "deadlocks": 0,
+        "violations": [
+          "DISPATCH MAX LATENCY: 10198.82 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 2083.30 us exceeds limit 150 us",
+          "IPC RTT MAX: 18648.22 us exceeds limit 2000 us"
+        ]
+      }
+    },
+    "timing": {
+      "dispatch_sample_count": 474,
+      "ipc_sample_count": 274,
+      "dispatch_p50_ns": 58893,
+      "dispatch_p95_ns": 657658,
+      "dispatch_p99_ns": 2083296,
+      "dispatch_max_ns": 10198819,
+      "ipc_rtt_p50_ns": 143264,
+      "ipc_rtt_p95_ns": 1181302,
+      "ipc_rtt_p99_ns": 7951637,
+      "ipc_rtt_max_ns": 18648218
+    },
+    "target_sha256": "0f7925dd17ef41cf250def2ef87f0ac5a3b5f4b5b3e2845acaeac3fab761e6af",
+    "target_cksum": "3563913226 90264",
+    "trace_cksum": "4150042453 750047",
+    "actuator": {
+      "pid": 540694,
+      "THRUNNING_by_priority": {
+        "10": 91,
+        "12": 9,
+        "50": 17
+      }
+    },
+    "completed_requests": 12,
+    "workload_exit": 0,
+    "inversion_windows_by_server_pid": {},
+    "actuator_windows_per_affected_request": []
+  },
+  "priority_cap_control": {
+    "sha256": "e7475e4ce2186b34a37e267c35140cbf9afb0eea65b0d70b4ccb9c66998fbdbe",
+    "size_bytes": 673027,
+    "decoded_events": 17307,
+    "duration_ns": 1997420340,
+    "modes": {
+      "standard": {
+        "exit_code": 2,
+        "inversions": 6,
+        "kinds": {
+          "PROCMGR_AID_PRIORITY_CAP": 6
+        },
+        "deadlocks": 0,
+        "violations": [
+          "DISPATCH MAX LATENCY: 4517.26 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 1401.79 us exceeds limit 150 us",
+          "IPC RTT MAX: 19388.88 us exceeds limit 2000 us",
+          "PRIORITY INVERSION: max window 584.07 us exceeds limit 100 us",
+          "QNX 8.0 PROCMGR_AID_PRIORITY CAP: 6 server inheritance cap event(s) observed at kernel priority 63"
+        ]
+      },
+      "--no-markers": {
+        "exit_code": 2,
+        "inversions": 6,
+        "kinds": {
+          "PROCMGR_AID_PRIORITY_CAP": 6
+        },
+        "deadlocks": 0,
+        "violations": [
+          "DISPATCH MAX LATENCY: 4517.26 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 1401.79 us exceeds limit 150 us",
+          "IPC RTT MAX: 19388.88 us exceeds limit 2000 us",
+          "PRIORITY INVERSION: max window 584.07 us exceeds limit 100 us",
+          "QNX 8.0 PROCMGR_AID_PRIORITY CAP: 6 server inheritance cap event(s) observed at kernel priority 63"
+        ]
+      }
+    },
+    "timing": {
+      "dispatch_sample_count": 467,
+      "ipc_sample_count": 253,
+      "dispatch_p50_ns": 58379,
+      "dispatch_p95_ns": 646328,
+      "dispatch_p99_ns": 1401793,
+      "dispatch_max_ns": 4517261,
+      "ipc_rtt_p50_ns": 135638,
+      "ipc_rtt_p95_ns": 1000682,
+      "ipc_rtt_p99_ns": 4401579,
+      "ipc_rtt_max_ns": 19388883
+    },
+    "target_sha256": "d48964f2bc8f7461bd8c39cdf099cb1e49699797a5d181bc1dd114dd4ee69147",
+    "target_cksum": "1954067931 90264",
+    "trace_cksum": "1090178601 673027",
+    "actuator": {
+      "pid": 573462,
+      "THRUNNING_by_priority": {
+        "10": 92,
+        "12": 14,
+        "63": 22
+      }
+    },
+    "completed_requests": 6,
+    "workload_exit": 0,
+    "request_offsets_ns": [
+      167234896,
+      169647194,
+      170951180,
+      172081740,
+      173156695,
+      174227176
+    ],
+    "scenario": "aid-cap --iters 6, tracelogger -w -s 2 -n 48, separate snapshot"
+  },
+  "earlier_archived_pair": {
+    "scope": "Earlier recordings, re-analyzed with the current CLI. Different durations. Both still exceed the policy. No request completion inferred from these recordings.",
+    "before": {
+      "sha256": "795eae89af5993b9be6ef6783739051f00c14bf1c547404120ffd69f969ed628",
+      "size_bytes": 2088556,
+      "decoded_events": 52998,
+      "duration_ns": 897434529,
+      "modes": {
+        "standard": {
+          "exit_code": 2,
+          "inversions": 15,
+          "kinds": {
+            "FIXED_PRIORITY_CHANNEL": 14,
+            "NO_INHERITANCE_OBSERVED": 1
+          },
+          "deadlocks": 0,
+          "violations": [
+            "DISPATCH MAX LATENCY: 28030.55 us exceeds limit 250 us",
+            "DISPATCH P99 LATENCY: 944.03 us exceeds limit 150 us",
+            "IPC RTT MAX: 34184.22 us exceeds limit 2000 us",
+            "PRIORITY INVERSION: max window 722.43 us exceeds limit 100 us",
+            "_NTO_CHF_FIXED_PRIORITY TRAP: 14 priority-inversion event(s) on fixed-priority channel",
+            "OBSERVED NO-INHERITANCE PREEMPTION: 1 preemption(s) with unboosted server kernel priority (audit _NTO_CHF_FIXED_PRIORITY)"
+          ]
+        },
+        "--no-markers": {
+          "exit_code": 2,
+          "inversions": 15,
+          "kinds": {
+            "NO_INHERITANCE_OBSERVED": 15
+          },
+          "deadlocks": 0,
+          "violations": [
+            "DISPATCH MAX LATENCY: 28030.55 us exceeds limit 250 us",
+            "DISPATCH P99 LATENCY: 944.03 us exceeds limit 150 us",
+            "IPC RTT MAX: 34184.22 us exceeds limit 2000 us",
+            "PRIORITY INVERSION: max window 722.43 us exceeds limit 100 us",
+            "OBSERVED NO-INHERITANCE PREEMPTION: 15 preemption(s) with unboosted server kernel priority (audit _NTO_CHF_FIXED_PRIORITY)"
+          ]
+        }
+      },
+      "timing": {
+        "dispatch_sample_count": 444,
+        "ipc_sample_count": 238,
+        "dispatch_p50_ns": 30479,
+        "dispatch_p95_ns": 412412,
+        "dispatch_p99_ns": 944027,
+        "dispatch_max_ns": 28030554,
+        "ipc_rtt_p50_ns": 134739,
+        "ipc_rtt_p95_ns": 1077619,
+        "ipc_rtt_p99_ns": 3988036,
+        "ipc_rtt_max_ns": 34184216
+      }
+    },
+    "after": {
+      "sha256": "1e02ea21f23b6401fd7b932ede3b2b758beb3e5cb69b1ac1fb1ebf183f0d1e9f",
+      "size_bytes": 960410,
+      "decoded_events": 24977,
+      "duration_ns": 3979279490,
+      "modes": {
+        "standard": {
+          "exit_code": 2,
+          "inversions": 0,
+          "kinds": {},
+          "deadlocks": 0,
+          "violations": [
+            "DISPATCH MAX LATENCY: 9672.17 us exceeds limit 250 us",
+            "DISPATCH P99 LATENCY: 749.42 us exceeds limit 150 us",
+            "IPC RTT MAX: 15186.59 us exceeds limit 2000 us"
+          ]
+        },
+        "--no-markers": {
+          "exit_code": 2,
+          "inversions": 0,
+          "kinds": {},
+          "deadlocks": 0,
+          "violations": [
+            "DISPATCH MAX LATENCY: 9672.17 us exceeds limit 250 us",
+            "DISPATCH P99 LATENCY: 749.42 us exceeds limit 150 us",
+            "IPC RTT MAX: 15186.59 us exceeds limit 2000 us"
+          ]
+        }
+      },
+      "timing": {
+        "dispatch_sample_count": 362,
+        "ipc_sample_count": 238,
+        "dispatch_p50_ns": 42425,
+        "dispatch_p95_ns": 119696,
+        "dispatch_p99_ns": 749416,
+        "dispatch_max_ns": 9672168,
+        "ipc_rtt_p50_ns": 120781,
+        "ipc_rtt_p95_ns": 897075,
+        "ipc_rtt_p99_ns": 7488823,
+        "ipc_rtt_max_ns": 15186587
+      }
+    }
+  },
+  "bundled_captures": {
+    "qnx8_aid-cap.kev": {
+      "sha256": "6f0f296a52dac068d21aa94dc6c53eeb493c115e880fe877ea1b58be1d97c33f",
+      "size_bytes": 587837,
+      "decoded_events": 15317,
+      "duration_ns": 997771942,
+      "modes": {
+        "standard": {
+          "exit_code": 2,
+          "inversions": 12,
+          "kinds": {
+            "PROCMGR_AID_PRIORITY_CAP": 12
+          },
+          "deadlocks": 0,
+          "violations": [
+            "DISPATCH MAX LATENCY: 808.20 us exceeds limit 250 us",
+            "DISPATCH P99 LATENCY: 179.12 us exceeds limit 150 us",
+            "IPC RTT MAX: 375078.45 us exceeds limit 2000 us",
+            "QNX 8.0 PROCMGR_AID_PRIORITY CAP: 12 server inheritance cap event(s) observed at kernel priority 63"
+          ]
+        },
+        "--no-markers": {
+          "exit_code": 2,
+          "inversions": 12,
+          "kinds": {
+            "PROCMGR_AID_PRIORITY_CAP": 12
+          },
+          "deadlocks": 0,
+          "violations": [
+            "DISPATCH MAX LATENCY: 808.20 us exceeds limit 250 us",
+            "DISPATCH P99 LATENCY: 179.12 us exceeds limit 150 us",
+            "IPC RTT MAX: 375078.45 us exceeds limit 2000 us",
+            "QNX 8.0 PROCMGR_AID_PRIORITY CAP: 12 server inheritance cap event(s) observed at kernel priority 63"
+          ]
+        }
+      },
+      "timing": {
+        "dispatch_sample_count": 279,
+        "ipc_sample_count": 238,
+        "dispatch_p50_ns": 2630,
+        "dispatch_p95_ns": 82481,
+        "dispatch_p99_ns": 179122,
+        "dispatch_max_ns": 808201,
+        "ipc_rtt_p50_ns": 7750,
+        "ipc_rtt_p95_ns": 535758,
+        "ipc_rtt_p99_ns": 3447306,
+        "ipc_rtt_max_ns": 375078450
+      }
+    },
+    "qnx8_deadlock.kev": {
+      "sha256": "3a0550774156e8f5c87caa29781e2776864f64dcad1e12f6ab9c40e64cedf4c3",
+      "size_bytes": 471407,
+      "decoded_events": 12650,
+      "duration_ns": 1001489321,
+      "modes": {
+        "standard": {
+          "exit_code": 2,
+          "inversions": 0,
+          "kinds": {},
+          "deadlocks": 1,
+          "violations": [
+            "IPC DEADLOCK: detected 1 wait-for cycle(s) (limit: 0)",
+            "IPC RTT MAX: 3674.32 us exceeds limit 2000 us"
+          ]
+        },
+        "--no-markers": {
+          "exit_code": 2,
+          "inversions": 0,
+          "kinds": {},
+          "deadlocks": 1,
+          "violations": [
+            "IPC DEADLOCK: detected 1 wait-for cycle(s) (limit: 0)",
+            "IPC RTT MAX: 3674.32 us exceeds limit 2000 us"
+          ]
+        }
+      },
+      "timing": {
+        "dispatch_sample_count": 183,
+        "ipc_sample_count": 156,
+        "dispatch_p50_ns": 2960,
+        "dispatch_p95_ns": 77701,
+        "dispatch_p99_ns": 111131,
+        "dispatch_max_ns": 135432,
+        "ipc_rtt_p50_ns": 7460,
+        "ipc_rtt_p95_ns": 231184,
+        "ipc_rtt_p99_ns": 2010706,
+        "ipc_rtt_max_ns": 3674318
+      }
+    },
+    "qnx8_healthy.kev": {
+      "sha256": "d0bfa60a4c43bb5f1de2349ac8281b8528da318e4c30e9c63ba757c67ba44d01",
+      "size_bytes": 554365,
+      "decoded_events": 14877,
+      "duration_ns": 995240018,
+      "modes": {
+        "standard": {
+          "exit_code": 0,
+          "inversions": 0,
+          "kinds": {},
+          "deadlocks": 0,
+          "violations": []
+        },
+        "--no-markers": {
+          "exit_code": 0,
+          "inversions": 0,
+          "kinds": {},
+          "deadlocks": 0,
+          "violations": []
+        }
+      },
+      "timing": {
+        "dispatch_sample_count": 240,
+        "ipc_sample_count": 200,
+        "dispatch_p50_ns": 7601,
+        "dispatch_p95_ns": 70971,
+        "dispatch_p99_ns": 111300,
+        "dispatch_max_ns": 172032,
+        "ipc_rtt_p50_ns": 11480,
+        "ipc_rtt_p95_ns": 269563,
+        "ipc_rtt_p99_ns": 791240,
+        "ipc_rtt_max_ns": 1236996
+      }
+    },
+    "qnx8_prio-inversion.kev": {
+      "sha256": "e70f2bc64b5b3829b9e8c9a20217e18aade9ba729161f99f0fafa761571d180e",
+      "size_bytes": 716315,
+      "decoded_events": 22525,
+      "duration_ns": 999994052,
+      "modes": {
+        "standard": {
+          "exit_code": 2,
+          "inversions": 12,
+          "kinds": {
+            "FIXED_PRIORITY_CHANNEL": 12
+          },
+          "deadlocks": 0,
+          "violations": [
+            "DISPATCH MAX LATENCY: 7582.12 us exceeds limit 250 us",
+            "DISPATCH P99 LATENCY: 431.52 us exceeds limit 150 us",
+            "IPC RTT MAX: 6325.00 us exceeds limit 2000 us",
+            "PRIORITY INVERSION: max window 435.78 us exceeds limit 100 us",
+            "_NTO_CHF_FIXED_PRIORITY TRAP: 12 priority-inversion event(s) on fixed-priority channel"
+          ]
+        },
+        "--no-markers": {
+          "exit_code": 2,
+          "inversions": 12,
+          "kinds": {
+            "NO_INHERITANCE_OBSERVED": 12
+          },
+          "deadlocks": 0,
+          "violations": [
+            "DISPATCH MAX LATENCY: 7582.12 us exceeds limit 250 us",
+            "DISPATCH P99 LATENCY: 431.52 us exceeds limit 150 us",
+            "IPC RTT MAX: 6325.00 us exceeds limit 2000 us",
+            "PRIORITY INVERSION: max window 435.78 us exceeds limit 100 us",
+            "OBSERVED NO-INHERITANCE PREEMPTION: 12 preemption(s) with unboosted server kernel priority (audit _NTO_CHF_FIXED_PRIORITY)"
+          ]
+        }
+      },
+      "timing": {
+        "dispatch_sample_count": 312,
+        "ipc_sample_count": 236,
+        "dispatch_p50_ns": 4820,
+        "dispatch_p95_ns": 133592,
+        "dispatch_p99_ns": 431525,
+        "dispatch_max_ns": 7582119,
+        "ipc_rtt_p50_ns": 12710,
+        "ipc_rtt_p95_ns": 944192,
+        "ipc_rtt_p99_ns": 4219654,
+        "ipc_rtt_max_ns": 6325004
+      }
+    },
+    "qnx8_pulse-storm.kev": {
+      "sha256": "34cd57b87c471fbb986495ac7716085631f86166f32ed94d6a3b992af7275313",
+      "size_bytes": 367861,
+      "decoded_events": 9815,
+      "duration_ns": 999067598,
+      "modes": {
+        "standard": {
+          "exit_code": 2,
+          "inversions": 0,
+          "kinds": {},
+          "deadlocks": 0,
+          "violations": [
+            "IPC RTT MAX: 26378.21 us exceeds limit 2000 us",
+            "PULSE QUEUE SATURATION: tmp/qtg_actuator_rm ch:65537 max_backlog=40 unreceived=36 (limit: 16)"
+          ]
+        },
+        "--no-markers": {
+          "exit_code": 2,
+          "inversions": 0,
+          "kinds": {},
+          "deadlocks": 0,
+          "violations": [
+            "IPC RTT MAX: 26378.21 us exceeds limit 2000 us",
+            "PULSE QUEUE SATURATION: tmp/qtg_actuator_rm ch:65537 max_backlog=40 unreceived=36 (limit: 16)"
+          ]
+        }
+      },
+      "timing": {
+        "dispatch_sample_count": 114,
+        "ipc_sample_count": 100,
+        "dispatch_p50_ns": 2110,
+        "dispatch_p95_ns": 87251,
+        "dispatch_p99_ns": 101731,
+        "dispatch_max_ns": 103552,
+        "ipc_rtt_p50_ns": 9350,
+        "ipc_rtt_p95_ns": 148302,
+        "ipc_rtt_p99_ns": 4855063,
+        "ipc_rtt_max_ns": 26378205
+      }
+    }
+  }
+}

@@ -26,10 +26,14 @@ In QNX OS 7.1 and earlier, teams often added `[module=aps]` to their boot buildf
 Always verify scheduler support cleanly at startup rather than hardcoding legacy APS assumptions:
 
 ```bash
+# On Linux/macOS host (POSIX simulation — prints qnx_native: false):
 ./build/qtg-probe --json
+
+# On live QNX OS 8.0 target (deployed by --qnx-qemu to /tmp/qtg-probe):
+ssh -i "${QTG_SSH_KEY:-$HOME/.ssh/qtg_qnx8_vm_rsa}" -p 2222 root@127.0.0.1 "/tmp/qtg-probe --json --iters 200"
 ```
 
-Verified live output captured on QNX OS 8.0 KVM (`benchmarks/probe_4cpu.json`, calling `SchedCtl(0, ...)` directly against `procnto-smp-instr`):
+Verbatim archived live output captured on 4-vCPU KVM QNX OS 8.0 ([benchmarks/probe_4cpu.json](../benchmarks/probe_4cpu.json), calling `SchedCtl(0, ...)` directly against `procnto-smp-instr`):
 ```json
 {
   "tool": "qtg-probe",
@@ -43,8 +47,9 @@ Verified live output captured on QNX OS 8.0 KVM (`benchmarks/probe_4cpu.json`, c
   "ipc_bench": {"iters": 1000, "succeeded": 1000, "p50_ns": 2480, "p99_ns": 205422, "max_ns": 3785810}
 }
 ```
+*(The current `qtg-probe` binary replaces `max_unpriv_priority` with explicit `prio_64_setsched_allowed` + `qnx8_documented_unpriv_ceiling: 63` — see the live 2-vCPU QEMU TCG output recorded in [benchmarks/qnx8_closed_loop_repair.json](../benchmarks/qnx8_closed_loop_repair.json).)*
 
-Inspect `src/target/qtg_rtos_shim.c` (`qtg_shim_probe_runtime`) to see how `QTraceGuard` invokes `SchedCtl()` live, confirms `sched_get_priority_max(SCHED_SPORADIC) > 0`, and empirically tests `PROCMGR_AID_PRIORITY` at priority `64`.
+Inspect `src/target/qtg_rtos_shim.c` (`qtg_shim_probe_runtime`) to see how `QTraceGuard` invokes `SchedCtl()` live, confirms `sched_get_priority_max(SCHED_SPORADIC) > 0`, and probes `pthread_setschedparam(..., 64)` against QNX 8.0's documented unprivileged ceiling of `63`.
 
 ---
 
@@ -76,8 +81,8 @@ pthread_setschedparam(tid_1, SCHED_SPORADIC, &sp_1);
 ```
 
 Notice two automatic safeguards built into `QTraceGuard`:
-1. Because `ADAS_Control` suffered `1` bankruptcy at `50%` (`50 ms / 100 ms`), `QTraceGuard` automatically adds a **+20% deterministic headroom margin** (`60 ms / 100 ms`, clamped safely to `<= repl_period`).
-2. Because `ADAS_Control` had a critical budget (`15 ms`) and was assigned normal priority `72` (`> 63`), `QTraceGuard` emits `procmgr_ability(..., PROCMGR_AID_PRIORITY, ...)` **prior to** `pthread_setschedparam()` and verifies compilation with `qcc -Vgcc_ntox86_64 -Werror`!
+1. Because `ADAS_Control` suffered `1` bankruptcy at `50%` (`50 ms / 100 ms`), `QTraceGuard` suggests an initial **+20% heuristic headroom** (`60 ms / 100 ms`, clamped safely to `<= repl_period`) and emits a checked `worker_tids[i]` advisory template requiring distinct caller-supplied worker thread handles and full CPU utilization / admission analysis before deployment.
+2. Because `ADAS_Control` had a critical budget (`15 ms`) and was assigned normal priority `72` (`> 63`), `QTraceGuard` emits `procmgr_ability(..., PROCMGR_AID_PRIORITY, ...)` **prior to** `pthread_setschedparam()` and checks the C snippet with `qcc -Vgcc_ntox86_64 -Werror` (`snippet_only` advisory verification)!
 
 ---
 

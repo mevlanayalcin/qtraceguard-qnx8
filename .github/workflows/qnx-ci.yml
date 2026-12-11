@@ -18,30 +18,69 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Host Tools & Verify QNX OS 8.0 #ifdef __QNX__ API Compilation
+      - name: Verify fresh-clone CLI commands (Zero Pre-Existing out/)
         run: |
+          rm -rf out build
           make host
-          make qnx-compile-check
+          ./build/qtraceguard check-sla samples/qnx8_live/qnx8_healthy.kev \
+            --policy qemu/sla_policy.json --focus qtg --no-color
+          set +e
+          ./build/qtraceguard check-sla samples/qnx8_live/qnx8_deadlock.kev \
+            --policy qemu/sla_policy.json --focus qtg \
+            --json out/qnx8_deadlock.json --sarif out/qnx8_deadlock.sarif --no-color
+          rc=$?
+          set -e
+          test "$rc" -eq 2
+          python3 tools/qtg_ai_patch.py out/qnx8_deadlock.json \
+            --out-md out/qnx8_deadlock_patch.md --allow-demo-diff --require-source-diff --verify-cc
+          python3 tools/qtg_report.py out/qnx8_deadlock.json out/qnx8_deadlock.html
 
-      - name: Run C11 Unit (13 tests), Live QNX 8.0 Trace Regression & E2E Tests
+      - name: "Verify QNX OS 8.0 #ifdef __QNX__ API Compilation & CMake Build"
+        run: |
+          make qnx-compile-check
+          cmake -S . -B build-cmake && cmake --build build-cmake -j && ctest --test-dir build-cmake --output-on-failure
+
+      - name: Replay five captures with and without markers
+        run: make replay
+
+      - name: Run C11 unit and Python end-to-end tests
         run: make test
+
+      - name: Verify Closed-Loop Patch Apply -> Rebuild -> Re-Verify PASS (FAIL exit 2 -> PASS exit 0)
+        run: make verify-repair-loop
 
       - name: Run AddressSanitizer & UndefinedBehaviorSanitizer
         run: make asan
 
-      - name: Run LibFuzzer + ASan + UBSan on .kev, traceprinter & JSON/SARIF (Real QNX 8.0 Seeds)
-        run: make fuzz FUZZ_TIME=10
+      - name: Run LibFuzzer + ASan + UBSan (1 MiB max_len covering the five bundled QNX 8.0 captures)
+        run: make fuzz FUZZ_TIME=10 FUZZ_MAX_LEN=1048576
 
       - name: Run Full Deterministic SLA Verification Suite & Compiler-Verified AI Patch Generation
         run: |
           ./qemu/qnx800_harness.sh --sim-ci
           for s in healthy deadlock prio-inversion aid-cap pulse-storm; do
-            ./build/qtraceguard analyze samples/qnx8_live/qnx8_${s}.kev \
+            set +e
+            ./build/qtraceguard check-sla samples/qnx8_live/qnx8_${s}.kev \
               --policy qemu/sla_policy.json --focus qtg \
               --json out/qnx8_${s}.json --sarif out/qnx8_${s}.sarif --no-color > /dev/null
+            rc=$?
+            set -e
+            if [ "$s" = "healthy" ]; then
+              test "$rc" -eq 0 || { echo "ERROR: clean 'healthy' run MUST exit exactly 0, got $rc"; exit 1; }
+            else
+              test "$rc" -eq 2 || { echo "ERROR: fault scenario '$s' MUST exit exactly 2, got $rc"; exit 1; }
+            fi
             python3 tools/qtg_report.py out/qnx8_${s}.json out/qnx8_${s}.html
-            python3 tools/qtg_ai_patch.py out/qnx8_${s}.json \
-              --out-md out/qnx8_${s}_patch.md --out-json out/qnx8_${s}_patch.json --verify-cc
+            if [ "$s" = "healthy" ]; then
+              # Clean run: deterministic findings only, no source diff required (and none expected).
+              python3 tools/qtg_ai_patch.py out/qnx8_${s}.json \
+                --out-md out/qnx8_${s}_patch.md --out-json out/qnx8_${s}_patch.json --verify-cc
+            else
+              # Every expected demo fault present in the report MUST yield a verified applicable_source_diff.
+              python3 tools/qtg_ai_patch.py out/qnx8_${s}.json \
+                --out-md out/qnx8_${s}_patch.md --out-json out/qnx8_${s}_patch.json \
+                --allow-demo-diff --require-source-diff --verify-cc
+            fi
           done
 
       - name: Upload Live QNX 8.0 Deadlock SARIF 2.1.0 to GitHub Code Scanning
@@ -57,6 +96,7 @@ jobs:
         with:
           name: qtraceguard-reports
           path: |
+            out/replay/
             out/ci_*.html
             out/ci_*.json
             out/ci_*.sarif
