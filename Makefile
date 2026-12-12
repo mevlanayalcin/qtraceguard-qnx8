@@ -126,3 +126,7 @@ replay: host
 .PHONY: verify-latency
 verify-latency: host
 	python3 tools/qtg_latency.py
+
+.PHONY: verify-lifecycle
+verify-lifecycle: host
+	python3 tools/qtg_lifecycle.py

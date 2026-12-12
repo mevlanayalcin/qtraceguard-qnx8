@@ -4,6 +4,8 @@ The actuator handled its requests after we restored priority inheritance. A lowe
 
 **Three of three split-layout bursts met the timing policy. Both recordings that included startup and shutdown exceeded it.** These are QNX OS 8.0 measurements on a two-vCPU x86_64 QEMU TCG guest with 1 GiB of memory. They do not establish a hardware bound.
 
+The [follow-up lifecycle experiment](LIFECYCLE.md) replaces the recorder waits with telemetry acknowledgments and measures all four processes from launch through exit.
+
 ## Replay all six bursts
 
 From the repository root on Linux, run `make verify-latency`. You need Make, a C11 compiler and Python 3.10+. The [six native recordings and measurements](../samples/resident/) work offline. The [replay script](../tools/qtg_latency.py) verifies the policy and recording hashes, then checks each binary twice, with and without application markers. The command succeeds when every recorded outcome matches, including the three expected failures.

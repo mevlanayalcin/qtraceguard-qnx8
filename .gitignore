@@ -6,6 +6,7 @@ out/
 *.kev
 !samples/qnx8_live/*.kev
 !samples/resident/*.kev
+!samples/lifecycle/*/*.kev
 *.ifs
 *.img
 *.mp4

@@ -23,9 +23,22 @@ The command checks [five capture hashes](samples/qnx8_live/README.md) and ten ex
 
 [Watch the live QNX demo](https://youtu.be/3rKQGzK3-J0) · [Inspect the repair evidence](benchmarks/QNX8_KVM_BENCHMARK.md) · [CI runs](https://github.com/mevlanayalcin/qtraceguard-qnx8/actions)
 
+## Does the fix hold from launch to exit?
+
+Run `make verify-lifecycle` to replay **24 complete QNX OS 8.0 recordings**. The new `--resident lifecycle` mode waits for telemetry to confirm completed work and skips the fixed pauses for an external recorder. All four processes start and exit inside the trace. Each run completes 24 requests.
+
+| KVM with active SMT siblings | Median startup | Median shutdown | Full-policy passes |
+| --- | ---: | ---: | ---: |
+| Previous split mode | 11.435 ms | 1201.976 ms | 0/3 |
+| Lifecycle mode | **5.016 ms** | **5.046 ms** | **3/3** |
+
+Most of the shutdown saving comes from removing the recorder's 1,200 ms wait. The active profile uses extra host CPU. With ordinary host idling or preallocated guest RAM, 2/3 lifecycle runs passed in each profile. Under software emulation, 0/3 passed. The limits and the four-worker scope stayed fixed.
+
+[Inspect the timing boundaries, host settings and all outcomes](benchmarks/LIFECYCLE.md) · [Replay data](samples/lifecycle/measurements.json)
+
 ## How moving telemetry let all four workers meet the burst limits
 
-Run `make verify-latency` to replay six additional QNX OS 8.0 recordings. With the control path on CPU 0 and telemetry on CPU 1, **3/3 warmed bursts passed** the original policy. All three shared-layout bursts failed because telemetry waited too long to run. The sensor, planner and actuator met the burst limits in both layouts. The highest split-layout dispatch p99 was 134.16 µs against a 150 µs limit. Both layouts still missed deadlines when we included process startup and teardown.
+Run `make verify-latency` to replay six additional QNX OS 8.0 recordings. With the control path on CPU 0 and telemetry on CPU 1, **3/3 warmed bursts passed** the original policy. All three shared-layout bursts failed because telemetry waited too long to run. The sensor, planner and actuator met the burst limits in both layouts. The highest split-layout dispatch p99 was 134.16 µs against a 150 µs limit. Both original TCG lifecycle controls missed deadlines when we included process startup and teardown.
 
 [Compare the captures and lifecycle controls](benchmarks/RESIDENT_LATENCY.md) · [Measurement data](samples/resident/measurements.json)
 

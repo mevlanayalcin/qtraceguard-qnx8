@@ -43,6 +43,8 @@
 #if defined(QTG_BUILD_RESMGR_BIN) && (defined(__QNX__) || defined(__QNXNTO__))
 /* Native, opt-in two-burst priority experiment. The ordinary fault demo stays intact. */
 static enum { COLD, SHARED, SPLIT } placement;
+/* Use telemetry completion instead of the split recorder gaps. */
+static bool continuous;
 
 static void qtg_sleep_ms(uint32_t ms) {
     struct timespec ts = { (time_t)(ms / 1000U), (long)((ms % 1000U) * 1000000U) };
@@ -779,6 +781,14 @@ static int qtg_check_coid_server(int coid, uint32_t expected_pid, const char *la
     return 0;
 }
 
+/* Keep at most 12 work pulses outstanding even for larger --iters.
+ * Drain the last partial group of each burst before advancing. */
+static bool telemetry_due(uint32_t done, uint32_t total) {
+    uint32_t half = total / 2U;
+    uint32_t in_burst = done > half ? done - half : done;
+    return done == half || done == total || in_burst % 12U == 0U;
+}
+
 static int run_mp_bg_process(qtg_scenario_t scen, uint32_t expected_iters,
                              uint32_t parent_pid, int boot_chid) {
     uint32_t bg_prio = (scen == QTG_SCEN_AID_CAP) ? 80U : 30U;
@@ -824,7 +834,8 @@ static int run_mp_bg_process(qtg_scenario_t scen, uint32_t expected_iters,
         qtg_shim_connect_detach(bc);
         return 1;
     }
-    qtg_shim_connect_detach(bc);
+    /* Keep this verified connection for the drain notifications. */
+    if (!continuous) qtg_shim_connect_detach(bc);
 
     /* Stay alive across arbitrary iteration counts (up to QTG_MAX_ITERS) until authenticated shutdown!
      * IPC authorization is bound to live kernel identities: pulses are NEVER authorized by
@@ -864,6 +875,15 @@ static int run_mp_bg_process(qtg_scenario_t scen, uint32_t expected_iters,
                 uint64_t deadline = qtg_shim_now_ns() + (uint64_t)dur_us * 1000ULL;
                 while (qtg_shim_now_ns() < deadline) {
                     /* Keep the full background workload in both layouts. */
+                }
+                if (continuous && telemetry_due(triggers_seen, expected_iters)) {
+                    if (qtg_shim_msg_send((uint32_t)getpid(), 1U, bc,
+                                          &triggers_seen, sizeof(triggers_seen),
+                                          NULL, 0, 250U) != 0) {
+                        perror("telemetry drain");
+                        bg_rc = 1;
+                        break;
+                    }
                 }
             } else if (p.code == QTG_SHIM_PULSE_CODE_TICK &&
                        (uint32_t)p.value.sival_int == QTG_BG_SHUTDOWN_PULSE_MAGIC &&
@@ -921,6 +941,7 @@ static int run_mp_bg_process(qtg_scenario_t scen, uint32_t expected_iters,
             break;
         }
     }
+    if (continuous) qtg_shim_connect_detach(bc);
     if (!got_shutdown || triggers_seen != expected_iters) {
         fprintf(stderr, "[qtg_telemetry_bg] incomplete run: triggers=%u/%u shutdown=%d\n",
                 triggers_seen, expected_iters, got_shutdown ? 1 : 0);
@@ -1183,7 +1204,7 @@ static int run_mp_actuator_process(qtg_scenario_t scen, uint32_t iterations,
             /* QTG_FAULT_DEADLOCK_MP_END */
         } else if ((scen == QTG_SCEN_PRIO_INVERSION || scen == QTG_SCEN_AID_CAP) && bg_coid >= 0) {
             uint32_t dur_us = (scen == QTG_SCEN_AID_CAP) ? 380U : 420U;
-            /* Fire pulse to fixed-prio bg on CPU 0; fail closed if trigger pulse fails */
+            /* Fire a pulse to the fixed-priority worker on its assigned CPU. */
             if (qtg_shim_msg_send_pulse((uint32_t)getpid(), 1U, bg_coid, -1,
                                         QTG_SHIM_PULSE_CODE_PING, dur_us) < 0) {
                 int send_err = errno ? errno : EIO;
@@ -1415,7 +1436,8 @@ static pid_t spawn_mp_child(const char *self_bin, const char *alias_dir, const c
         child_argv[k++] = s_bch;
         if (placement != COLD) {
             child_argv[k++] = (char *)"--resident";
-            child_argv[k++] = (char *)(placement == SPLIT ? "split" : "shared");
+            child_argv[k++] = (char *)(continuous ? "lifecycle" :
+                                      placement == SPLIT ? "split" : "shared");
         }
         child_argv[k++] = NULL;
         execv(exec_path, child_argv);
@@ -1460,6 +1482,22 @@ static int reap_child_ok(pid_t pid, const char *label) {
         return -1;
     }
     return 0;
+}
+
+/* The sensor receives only after the burst. No request holds a reply
+ * while waiting for telemetry. Check kernel sender, framing and progress. */
+static int await_telemetry(int chid, uint32_t bg_pid, uint32_t expected) {
+    union { struct _pulse pulse; uint32_t completed; } msg = {0};
+    qtg_shim_msg_info_t info = {0};
+    int64_t rcvid = qtg_shim_msg_receive((uint32_t)getpid(), 1U, chid,
+                                         &msg, sizeof(msg), &info, 1000U);
+    if (rcvid <= 0) return -1;
+    if (info.pid != bg_pid || info.msglen != sizeof(msg.completed) ||
+        info.srcmsglen != sizeof(msg.completed) || msg.completed != expected) {
+        (void)qtg_shim_msg_error((uint32_t)getpid(), 1U, rcvid, EPROTO);
+        return -1;
+    }
+    return qtg_shim_msg_reply((uint32_t)getpid(), 1U, rcvid, 0, NULL, 0);
 }
 
 static int run_qnx8_multiprocess_scenario(const char *self_bin, qtg_scenario_t scen, uint32_t iterations) {
@@ -1616,6 +1654,13 @@ static int run_qnx8_multiprocess_scenario(const char *self_bin, qtg_scenario_t s
         if (plan_rcvid > 0) (void)qtg_shim_msg_error((uint32_t)getpid(), 1U, plan_rcvid, ECANCELED);
     }
 
+    /* Let the launcher run on either CPU during fork/exec. Pin the
+     * actual control loop after all workers have registered. */
+    if (!fail_rc && continuous &&
+        ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)1U) == -1) {
+        perror("lifecycle sensor runmask");
+        fail_rc = 1;
+    }
     /* Raise sensor to safety priority AFTER children finish execv() and bootstrap */
     if (fail_rc == 0) {
         uint32_t sensor_prio = (scen == QTG_SCEN_AID_CAP) ? 120U : 50U;
@@ -1624,7 +1669,9 @@ static int run_qnx8_multiprocess_scenario(const char *self_bin, qtg_scenario_t s
             fail_rc = 1;
         }
     }
-    qtg_sleep_ms(5U);
+    /* All channels are registered. The first synchronous request can
+     * queue until the worker finishes validating its configuration. */
+    if (!continuous) qtg_sleep_ms(5U);
 
     /* Exercise real /dev/qtg_sensor iofunc_read via POSIX open/read/close.
      * Prove the LAUNCHED resmgr daemon (rm_pid) served the request: reject a stale
@@ -1716,7 +1763,7 @@ static int run_qnx8_multiprocess_scenario(const char *self_bin, qtg_scenario_t s
         else {
             for (uint32_t i = 0; i < iterations; i++) {
                 /* Give an external recorder time to start between the two bursts. */
-                if (placement != COLD && i == iterations / 2U) {
+                if (placement != COLD && !continuous && i == iterations / 2U) {
                     printf("QTG_WARMED %u\n", i);
                     fflush(stdout);
                     qtg_sleep_ms(240U);
@@ -1737,6 +1784,12 @@ static int run_qnx8_multiprocess_scenario(const char *self_bin, qtg_scenario_t s
                 int send_err = errno;
                 if (qtg_validate_ipc_reply(rc, &rep, QTG_MSG_TYPE_PLAN_COMPUTE, req.seq) == 0) {
                     completed_reqs++;
+                    if (continuous && telemetry_due(completed_reqs, iterations) &&
+                        await_telemetry(boot_chid, cfg.bg_pid, completed_reqs) != 0) {
+                        fprintf(stderr, "Missing telemetry drain at %u\n", completed_reqs);
+                        fail_rc = 1;
+                        break;
+                    }
                 } else if (scen == QTG_SCEN_DEADLOCK && rc < 0 && send_err == ETIMEDOUT) {
                     deadlock_timeouts++;
                 } else {
@@ -1748,9 +1801,9 @@ static int run_qnx8_multiprocess_scenario(const char *self_bin, qtg_scenario_t s
             }
             if (placement != COLD && !fail_rc) {
                 /* Both servers go straight back to receive after the last reply.
-                 * Stop them explicitly after the one-second recording, with the
+                 * Stop them explicitly after the optional recording, with the
                  * existing sensor PID and channel checks on both sides. */
-                qtg_sleep_ms(1200U);
+                if (!continuous) qtg_sleep_ms(1200U);
                 qtg_ipc_request_t stop = { .type = QTG_MSG_TYPE_SHUTDOWN };
                 int coid = qtg_shim_connect_attach(cfg.actuator_pid, cfg.actuator_chid);
                 if (coid < 0 ||
@@ -1813,7 +1866,8 @@ static void usage(const char *argv0) {
         "Usage: %s --scenario <healthy|deadlock|prio-inversion|aid-cap|pulse-storm|aps-legacy>\n"
         "          [--out trace.kev] [--iters N]\n"
 #if defined(__QNX__) || defined(__QNXNTO__)
-        "          [--resident shared|split] (prio-inversion only, two N-request bursts)\n"
+        "          [--resident shared|split|lifecycle] (prio-inversion only, two N-request bursts)\n"
+        "          lifecycle uses split placement with telemetry acknowledgments and no recorder sleeps\n"
         "       %s --resmgr-daemon [/dev/qtg_sensor]\n"
 #endif
         , argv0
@@ -1861,7 +1915,10 @@ int main(int argc, char **argv) {
             if (placement != COLD || ++i >= argc) return 1;
             if (strcmp(argv[i], "shared") == 0) placement = SHARED;
             else if (strcmp(argv[i], "split") == 0) placement = SPLIT;
-            else return 1;
+            else if (strcmp(argv[i], "lifecycle") == 0) {
+                placement = SPLIT;
+                continuous = true;
+            } else return 1;
         } else if (strcmp(argv[i], "--single-process") == 0) {
             single_proc = true;
         } else
@@ -1901,7 +1958,7 @@ int main(int argc, char **argv) {
         }
         /* Child arguments already contain the total. Keep unique sequence IDs. */
         if (!role) iters *= 2U;
-        if (placement == SPLIT && (!role || strcmp(role, "planner") == 0) &&
+        if (placement == SPLIT && ((!role && !continuous) || (role && strcmp(role, "planner") == 0)) &&
             ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)1U) == -1) {
             perror("control pipeline runmask");
             return 1;
@@ -1914,8 +1971,11 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!single_proc && scen != QTG_SCEN_APS_LEGACY) {
-        printf("[qtg-resmgr-node] Running multi-process QNX 8.0 scenario '%s' (iters=%u)\n",
-               qtg_scenario_name(scen), iters);
+        /* Do not block the lifecycle run behind the serial console driver. */
+        if (!continuous) {
+            printf("[qtg-resmgr-node] Running multi-process QNX 8.0 scenario '%s' (iters=%u)\n",
+                   qtg_scenario_name(scen), iters);
+        }
         return run_qnx8_multiprocess_scenario(argv[0], scen, iters);
     }
 #endif

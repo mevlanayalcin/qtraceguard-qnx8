@@ -44,6 +44,8 @@ jobs:
         run: make replay
       - name: Verify six QNX resident latency captures in both marker modes
         run: make verify-latency
+      - name: Replay QNX process creation through final exit
+        run: make verify-lifecycle
 
       - name: Run C11 unit and Python end-to-end tests
         run: make test

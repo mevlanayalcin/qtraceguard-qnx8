@@ -1837,6 +1837,7 @@ const char *qtg_event_name(uint32_t cls, uint32_t ev) {
             case QTG_PR_TH_NAME_T:       return "THNAME";
             case QTG_PR_TH_CREATE_P:     return "PROCCREATE";
             case QTG_PR_TH_CREATE_P_NAME:return "PROCCREATE_NAME";
+            case QTG_PR_TH_DESTROY_P:    return "PROCDESTROY";
             default:                     return "PR_TH_OTHER";
         }
     }

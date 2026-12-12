@@ -1,0 +1,436 @@
+{
+  "basis_commit": "3b8b9ef9ec3896de2f3e042fa65ed0b031d36994",
+  "policy_sha256": "8302c6a41e280d1aac4e843430cdc771d6f649cae6289b8429c2999a9197ce1b",
+  "x86_64_sha256": {
+    "split": "10fd8fc58198f7e157e70e2a7c8900ec37287a83638fef73b9568cd43320345d",
+    "lifecycle": "322e8464eb7df5e75c9d64abdae819cf5b81006eda4bee1955a2c759e3c99086"
+  },
+  "source_sha256": {
+    "src/target/qtg_resmgr_node.c": "20d06a67ab25e5aad9bccc21f01420f0092e85cfeeadd5790646796f70617fd3",
+    "src/target/qtg_rtos_shim.c": "602864a233be0f9c202c020b2988621b92524b627d485b75756524ed17673004",
+    "src/host/qtg_kev.c": "14c15aff2137cc95cde8fcfab59088823134ba66f552d114ab9d84ecbe2f05d1"
+  },
+  "runs": {
+    "active": [
+      {
+        "name": "01-split",
+        "sha256": "dd88800e99bbf4034758517ff16f6c7e557789126dd835b62f6f521491f073a3",
+        "dispatch_sample_count": 378,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 51817,
+        "dispatch_max_ns": 792248,
+        "ipc_rtt_max_ns": 1060720,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 792.25 us exceeds limit 250 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 11434551,
+        "shutdown_ns": 1201976291,
+        "lifetime_ns": 1456738757
+      },
+      {
+        "name": "02-lifecycle",
+        "sha256": "eaf2c157e51d4cbac59d2c759d431b44b279b75f7b8d4d1a7d8bf2567aa47eca",
+        "dispatch_sample_count": 359,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 48531,
+        "dispatch_max_ns": 98177,
+        "ipc_rtt_max_ns": 970086,
+        "exit": 0,
+        "violations": [],
+        "backlog": 9,
+        "startup_ns": 5015845,
+        "shutdown_ns": 4962341,
+        "lifetime_ns": 16424262
+      },
+      {
+        "name": "03-lifecycle",
+        "sha256": "b601e262c2aa228101a1e707210e39be63251fc9b5f4a120504e27808d4eff2f",
+        "dispatch_sample_count": 422,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 37023,
+        "dispatch_max_ns": 127033,
+        "ipc_rtt_max_ns": 724647,
+        "exit": 0,
+        "violations": [],
+        "backlog": 9,
+        "startup_ns": 5003983,
+        "shutdown_ns": 5066659,
+        "lifetime_ns": 16524032
+      },
+      {
+        "name": "04-split",
+        "sha256": "72a6a59bd531f72c49b4327a38bc9dcbb193fe20cfc32cc2d9655389e210e781",
+        "dispatch_sample_count": 366,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 41952,
+        "dispatch_max_ns": 578349,
+        "ipc_rtt_max_ns": 854003,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 578.35 us exceeds limit 250 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 11431431,
+        "shutdown_ns": 1201956851,
+        "lifetime_ns": 1456732417
+      },
+      {
+        "name": "05-split",
+        "sha256": "c41afddbf4b98dd29fee1b23858cc6f68e40d4d8e5313a76801396aaa6039c63",
+        "dispatch_sample_count": 383,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 49353,
+        "dispatch_max_ns": 971154,
+        "ipc_rtt_max_ns": 1039436,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 971.15 us exceeds limit 250 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 12469002,
+        "shutdown_ns": 1202114099,
+        "lifetime_ns": 1457881216
+      },
+      {
+        "name": "06-lifecycle",
+        "sha256": "a734008d83d6d44c215f328236dd878f7555d49951e6218f6df576ce2f81a3f5",
+        "dispatch_sample_count": 413,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 39619,
+        "dispatch_max_ns": 51821,
+        "ipc_rtt_max_ns": 856490,
+        "exit": 0,
+        "violations": [],
+        "backlog": 9,
+        "startup_ns": 5337887,
+        "shutdown_ns": 5045525,
+        "lifetime_ns": 16829673
+      }
+    ],
+    "default": [
+      {
+        "name": "01-split",
+        "sha256": "88e330fbf6f4504c8328fd95651175dd6bdd54138fa676b75fd8b77a3d9861fb",
+        "dispatch_sample_count": 424,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 182630,
+        "dispatch_max_ns": 1268893,
+        "ipc_rtt_max_ns": 941080,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 1268.89 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 182.63 us exceeds limit 150 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 19404232,
+        "shutdown_ns": 1205680132,
+        "lifetime_ns": 1468860680
+      },
+      {
+        "name": "02-lifecycle",
+        "sha256": "2b4c020ebd64a3e9d6fb8ca79822700cb8e75abd8aa9a9d18eb99eb398cbd44a",
+        "dispatch_sample_count": 390,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 86509,
+        "dispatch_max_ns": 175419,
+        "ipc_rtt_max_ns": 1370574,
+        "exit": 0,
+        "violations": [],
+        "backlog": 9,
+        "startup_ns": 11029358,
+        "shutdown_ns": 5213131,
+        "lifetime_ns": 22893485
+      },
+      {
+        "name": "03-lifecycle",
+        "sha256": "509c30b543b030ff1da37536d4a005489ba92ef53965df2f886f0a10edf4769c",
+        "dispatch_sample_count": 442,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 110504,
+        "dispatch_max_ns": 276587,
+        "ipc_rtt_max_ns": 782687,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 276.59 us exceeds limit 250 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 11408109,
+        "shutdown_ns": 5328915,
+        "lifetime_ns": 23319459
+      },
+      {
+        "name": "04-split",
+        "sha256": "14b72bea133060cbd3e5f1084569cbbe5ff87d7d03d635544c73be0ec57257db",
+        "dispatch_sample_count": 426,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 170633,
+        "dispatch_max_ns": 3271154,
+        "ipc_rtt_max_ns": 630045,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 3271.15 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 170.63 us exceeds limit 150 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 19368785,
+        "shutdown_ns": 1204900494,
+        "lifetime_ns": 1468057011
+      },
+      {
+        "name": "05-split",
+        "sha256": "bd2a8665a61c2fbb7c4a9a1e7f2749ea31ab27b7a5e740030715d8966a73f701",
+        "dispatch_sample_count": 386,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 172009,
+        "dispatch_max_ns": 2232648,
+        "ipc_rtt_max_ns": 1435883,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 2232.65 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 172.01 us exceeds limit 150 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 18328675,
+        "shutdown_ns": 1205218788,
+        "lifetime_ns": 1467275235
+      },
+      {
+        "name": "06-lifecycle",
+        "sha256": "1bf66f311a019ddf04e2bcbb61db9291cf52212a373c2a15d237f650df514678",
+        "dispatch_sample_count": 382,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 65118,
+        "dispatch_max_ns": 125459,
+        "ipc_rtt_max_ns": 1212183,
+        "exit": 0,
+        "violations": [],
+        "backlog": 9,
+        "startup_ns": 11210938,
+        "shutdown_ns": 5059291,
+        "lifetime_ns": 22749309
+      }
+    ],
+    "prealloc": [
+      {
+        "name": "01-split",
+        "sha256": "c80c52e76389648ee0a36b4b36d0df69c20b11fab53b9558e411f4ee6cba794a",
+        "dispatch_sample_count": 377,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 167994,
+        "dispatch_max_ns": 1300085,
+        "ipc_rtt_max_ns": 1211475,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 1300.09 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 167.99 us exceeds limit 150 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 19379933,
+        "shutdown_ns": 1204806938,
+        "lifetime_ns": 1467959403
+      },
+      {
+        "name": "02-lifecycle",
+        "sha256": "d91ea72ae244c0f4118c97d681843eabb161458093f4308eaae5cc4ff07eac63",
+        "dispatch_sample_count": 375,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 153650,
+        "dispatch_max_ns": 305896,
+        "ipc_rtt_max_ns": 1089205,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 305.90 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 153.65 us exceeds limit 150 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 11510309,
+        "shutdown_ns": 5545677,
+        "lifetime_ns": 23722520
+      },
+      {
+        "name": "03-lifecycle",
+        "sha256": "bd7b1408adab1040880c632eed793d58f84fbf1c31d3b83266391ebe12118952",
+        "dispatch_sample_count": 439,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 52146,
+        "dispatch_max_ns": 112433,
+        "ipc_rtt_max_ns": 960083,
+        "exit": 0,
+        "violations": [],
+        "backlog": 9,
+        "startup_ns": 12734703,
+        "shutdown_ns": 4997112,
+        "lifetime_ns": 24329102
+      },
+      {
+        "name": "04-split",
+        "sha256": "9fd336a34dcbd4cc356e7721b05b51b558d89d550aaf46e66f74294ae67b0800",
+        "dispatch_sample_count": 394,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 176704,
+        "dispatch_max_ns": 1266908,
+        "ipc_rtt_max_ns": 1521491,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 1266.91 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 176.70 us exceeds limit 150 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 17251992,
+        "shutdown_ns": 1206030624,
+        "lifetime_ns": 1467081231
+      },
+      {
+        "name": "05-split",
+        "sha256": "cb3af9adc8f166ddda222eeece5198e6d7630ad3c38837b9c277ade8e8169185",
+        "dispatch_sample_count": 384,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 191779,
+        "dispatch_max_ns": 2234237,
+        "ipc_rtt_max_ns": 1043199,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 2234.24 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 191.78 us exceeds limit 150 us"
+        ],
+        "backlog": 9,
+        "startup_ns": 18410987,
+        "shutdown_ns": 1205154969,
+        "lifetime_ns": 1467351684
+      },
+      {
+        "name": "06-lifecycle",
+        "sha256": "6ddbd4680a85dfe8612103a9fb455b9796d395d3c4e05b56928e26a25dd8ece8",
+        "dispatch_sample_count": 442,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 77428,
+        "dispatch_max_ns": 200792,
+        "ipc_rtt_max_ns": 785593,
+        "exit": 0,
+        "violations": [],
+        "backlog": 9,
+        "startup_ns": 11794923,
+        "shutdown_ns": 5280952,
+        "lifetime_ns": 23654613
+      }
+    ],
+    "tcg": [
+      {
+        "name": "01-split",
+        "sha256": "f093c7282818bbe0c9f7c472211bc872c4d241c12ae22b4f0d7f887faa25c1b4",
+        "dispatch_sample_count": 488,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 592099,
+        "dispatch_max_ns": 1437604,
+        "ipc_rtt_max_ns": 6699176,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 1437.60 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 592.10 us exceeds limit 150 us",
+          "IPC RTT MAX: 6699.18 us exceeds limit 2000 us"
+        ],
+        "backlog": 6,
+        "startup_ns": 71020248,
+        "shutdown_ns": 1213128216,
+        "lifetime_ns": 1531884823
+      },
+      {
+        "name": "02-lifecycle",
+        "sha256": "55495dc7239012fbc862c8ecd99d81b8e0b0845b50505db43b7c49ffc3bcb7a7",
+        "dispatch_sample_count": 460,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 558641,
+        "dispatch_max_ns": 1426301,
+        "ipc_rtt_max_ns": 6456673,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 1426.30 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 558.64 us exceeds limit 150 us",
+          "IPC RTT MAX: 6456.67 us exceeds limit 2000 us"
+        ],
+        "backlog": 6,
+        "startup_ns": 58675244,
+        "shutdown_ns": 11672625,
+        "lifetime_ns": 80257381
+      },
+      {
+        "name": "03-lifecycle",
+        "sha256": "f900ee628e6d8aa339bd92b668c1785fe054b8ba49a6781e0d67e41d3b94997f",
+        "dispatch_sample_count": 464,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 823510,
+        "dispatch_max_ns": 2482334,
+        "ipc_rtt_max_ns": 4949991,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 2482.33 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 823.51 us exceeds limit 150 us",
+          "IPC RTT MAX: 4949.99 us exceeds limit 2000 us"
+        ],
+        "backlog": 6,
+        "startup_ns": 62895441,
+        "shutdown_ns": 15757318,
+        "lifetime_ns": 88459796
+      },
+      {
+        "name": "04-split",
+        "sha256": "f20bf2baea34b9adfb15cbc87844a2652376c3bdc8bfc12ead14262cac63997f",
+        "dispatch_sample_count": 478,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 540550,
+        "dispatch_max_ns": 1517274,
+        "ipc_rtt_max_ns": 7162289,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 1517.27 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 540.55 us exceeds limit 150 us",
+          "IPC RTT MAX: 7162.29 us exceeds limit 2000 us"
+        ],
+        "backlog": 6,
+        "startup_ns": 66459126,
+        "shutdown_ns": 1209774487,
+        "lifetime_ns": 1524274517
+      },
+      {
+        "name": "05-split",
+        "sha256": "3a423a602346bf1491e9643e11167415f216856db99785cb6c24ffd8f1c50ff5",
+        "dispatch_sample_count": 528,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 697038,
+        "dispatch_max_ns": 1111265,
+        "ipc_rtt_max_ns": 5105236,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 1111.27 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 697.04 us exceeds limit 150 us",
+          "IPC RTT MAX: 5105.24 us exceeds limit 2000 us"
+        ],
+        "backlog": 6,
+        "startup_ns": 75418366,
+        "shutdown_ns": 1212432390,
+        "lifetime_ns": 1534747847
+      },
+      {
+        "name": "06-lifecycle",
+        "sha256": "cecabecd7934065925d4fe599f0d2db191819c425e2b2445463a15aa96bfa284",
+        "dispatch_sample_count": 443,
+        "ipc_sample_count": 301,
+        "dispatch_p99_ns": 732628,
+        "dispatch_max_ns": 1194990,
+        "ipc_rtt_max_ns": 6906541,
+        "exit": 2,
+        "violations": [
+          "DISPATCH MAX LATENCY: 1194.99 us exceeds limit 250 us",
+          "DISPATCH P99 LATENCY: 732.63 us exceeds limit 150 us",
+          "IPC RTT MAX: 6906.54 us exceeds limit 2000 us"
+        ],
+        "backlog": 7,
+        "startup_ns": 54170987,
+        "shutdown_ns": 10643902,
+        "lifetime_ns": 74205836
+      }
+    ]
+  }
+}
