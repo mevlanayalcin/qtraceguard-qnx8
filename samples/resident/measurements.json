@@ -1,0 +1,196 @@
+{
+  "platform": "QNX OS 8.0 x86_64, QEMU TCG, two vCPUs, 1 GiB, instrumented kernel",
+  "workload": "--scenario prio-inversion --iters 12 --resident shared|split. Two 12-request bursts. All 24 validated before process exit.",
+  "capture": "tracelogger -w -s 1 -n 96 after QTG_WARMED 12. Full lifecycle controls use -s 2 before launch in a separate boot. No trace trimming.",
+  "verification": "Guest and host POSIX cksum and size, host SHA-256, binary and QNX traceprinter -n summary/exit comparison in both marker modes.",
+  "policy_sha256": "8302c6a41e280d1aac4e843430cdc771d6f649cae6289b8429c2999a9197ce1b",
+  "target_sha256": "10fd8fc58198f7e157e70e2a7c8900ec37287a83638fef73b9568cd43320345d",
+  "target_cksum": "3512974061 90296",
+  "source_sha256": {
+    "src/target/qtg_resmgr_node.c": "f3fed5c529eb2c23bd382609800685828b55306ffd5e00251218e890d684e657",
+    "src/target/qtg_rtos_shim.c": "602864a233be0f9c202c020b2988621b92524b627d485b75756524ed17673004",
+    "src/host/qtg_kev.c": "275c8ea5abbd9600f944fd0a7bb5d15947bc16e125322db8fdbf51e2f159f6aa",
+    "src/host/qtg_analyzer.c": "cc404e50fc907a2f5c915a4d472c0a91eec84c47d38437a6ec80cfd70b0f67e2"
+  },
+  "bursts": [
+    {
+      "name": "01-shared",
+      "sha256": "3cf97c0b7ea1c04b54c5c1d079903fd8141390fc11f6f35f736c5936dd373003",
+      "cksum": "1012705807 152719",
+      "duration_ns": 997374428,
+      "completed_requests": 24,
+      "exit": 2,
+      "violations": [
+        "DISPATCH MAX LATENCY: 6947.89 us exceeds limit 250 us",
+        "DISPATCH P99 LATENCY: 6947.89 us exceeds limit 150 us"
+      ],
+      "dispatch_sample_count": 32,
+      "ipc_sample_count": 24,
+      "dispatch_p99_ns": 6947889,
+      "dispatch_max_ns": 6947889,
+      "ipc_rtt_max_ns": 1425679,
+      "workers": {
+        "qtg_sensor_rm": 82399,
+        "qtg_telemetry_bg": 6947889,
+        "qtg_actuator_rm": 119971,
+        "qtg_planner_rm": 90315
+      }
+    },
+    {
+      "name": "02-split",
+      "sha256": "3a24fa770887eac0f81d40e9a13198a8ce51969524a86ad758ce670ba36949ca",
+      "cksum": "3090529275 159549",
+      "duration_ns": 999835776,
+      "completed_requests": 24,
+      "exit": 0,
+      "violations": [],
+      "dispatch_sample_count": 26,
+      "ipc_sample_count": 24,
+      "dispatch_p99_ns": 120031,
+      "dispatch_max_ns": 120031,
+      "ipc_rtt_max_ns": 581059,
+      "workers": {
+        "qtg_sensor_rm": 33755,
+        "qtg_telemetry_bg": 120031,
+        "qtg_actuator_rm": 0,
+        "qtg_planner_rm": 35985
+      }
+    },
+    {
+      "name": "03-split",
+      "sha256": "eb57234370e5c9b4429d86e9ea520f28d229fe32a2b82de15068cf7be802b2cb",
+      "cksum": "2500737085 145293",
+      "duration_ns": 982315201,
+      "completed_requests": 24,
+      "exit": 0,
+      "violations": [],
+      "dispatch_sample_count": 26,
+      "ipc_sample_count": 24,
+      "dispatch_p99_ns": 85995,
+      "dispatch_max_ns": 85995,
+      "ipc_rtt_max_ns": 460546,
+      "workers": {
+        "qtg_sensor_rm": 35111,
+        "qtg_telemetry_bg": 85995,
+        "qtg_planner_rm": 33825,
+        "qtg_actuator_rm": 0
+      }
+    },
+    {
+      "name": "04-shared",
+      "sha256": "4f6d46e9e9e6ea0a3ae068112a0db2029861fc3b8042968a392979613921e846",
+      "cksum": "3059373762 153071",
+      "duration_ns": 1000089641,
+      "completed_requests": 24,
+      "exit": 2,
+      "violations": [
+        "DISPATCH MAX LATENCY: 1900.04 us exceeds limit 250 us",
+        "DISPATCH P99 LATENCY: 1900.04 us exceeds limit 150 us"
+      ],
+      "dispatch_sample_count": 34,
+      "ipc_sample_count": 24,
+      "dispatch_p99_ns": 1900039,
+      "dispatch_max_ns": 1900039,
+      "ipc_rtt_max_ns": 679632,
+      "workers": {
+        "qtg_sensor_rm": 50894,
+        "qtg_telemetry_bg": 1900039,
+        "qtg_actuator_rm": 64456,
+        "qtg_planner_rm": 61925
+      }
+    },
+    {
+      "name": "05-shared",
+      "sha256": "ea6783d239f2cdea9c337f12d38f5c1f1bf51f5b9143c122c69548ae71feb7ee",
+      "cksum": "2918889926 148079",
+      "duration_ns": 999823861,
+      "completed_requests": 24,
+      "exit": 2,
+      "violations": [
+        "DISPATCH MAX LATENCY: 1551.87 us exceeds limit 250 us",
+        "DISPATCH P99 LATENCY: 1551.87 us exceeds limit 150 us"
+      ],
+      "dispatch_sample_count": 41,
+      "ipc_sample_count": 24,
+      "dispatch_p99_ns": 1551869,
+      "dispatch_max_ns": 1551869,
+      "ipc_rtt_max_ns": 793234,
+      "workers": {
+        "qtg_sensor_rm": 67600,
+        "qtg_telemetry_bg": 1551869,
+        "qtg_actuator_rm": 122724,
+        "qtg_planner_rm": 75798
+      }
+    },
+    {
+      "name": "06-split",
+      "sha256": "ef4bb744b40cdb095fc06bcf220f44ced9c25a805729f9a7c66e79bd6e2aa60c",
+      "cksum": "2159412805 142397",
+      "duration_ns": 999854425,
+      "completed_requests": 24,
+      "exit": 0,
+      "violations": [],
+      "dispatch_sample_count": 26,
+      "ipc_sample_count": 24,
+      "dispatch_p99_ns": 134156,
+      "dispatch_max_ns": 134156,
+      "ipc_rtt_max_ns": 484928,
+      "workers": {
+        "qtg_sensor_rm": 134156,
+        "qtg_telemetry_bg": 93108,
+        "qtg_actuator_rm": 0,
+        "qtg_planner_rm": 31636
+      }
+    }
+  ],
+  "lifecycle": [
+    {
+      "name": "01-shared",
+      "sha256": "7cf4daeb22bc5b297b8c8dbe9620cc3fbd5e35e355f7a09dc75258da9af0a20e",
+      "cksum": "173075476 799551",
+      "duration_ns": 1997899151,
+      "completed_requests": 24,
+      "exit": 2,
+      "violations": [
+        "DISPATCH MAX LATENCY: 8494.50 us exceeds limit 250 us",
+        "DISPATCH P99 LATENCY: 2685.32 us exceeds limit 150 us",
+        "IPC RTT MAX: 19376.68 us exceeds limit 2000 us"
+      ],
+      "dispatch_sample_count": 532,
+      "ipc_sample_count": 301,
+      "dispatch_p99_ns": 2685316,
+      "dispatch_max_ns": 8494498,
+      "ipc_rtt_max_ns": 19376679,
+      "workers": {
+        "qtg_sensor_rm": 2028906,
+        "qtg_telemetry_bg": 8494498,
+        "qtg_actuator_rm": 4148787,
+        "qtg_planner_rm": 3127567
+      }
+    },
+    {
+      "name": "02-split",
+      "sha256": "d3836496332a398a54ced05ee1d91bdc5f0d84a82c5d29bdc00ca92328863aec",
+      "cksum": "2620599399 761837",
+      "duration_ns": 1999651827,
+      "completed_requests": 24,
+      "exit": 2,
+      "violations": [
+        "DISPATCH MAX LATENCY: 2800.68 us exceeds limit 250 us",
+        "DISPATCH P99 LATENCY: 1354.78 us exceeds limit 150 us",
+        "IPC RTT MAX: 8619.15 us exceeds limit 2000 us"
+      ],
+      "dispatch_sample_count": 466,
+      "ipc_sample_count": 301,
+      "dispatch_p99_ns": 1354779,
+      "dispatch_max_ns": 2800684,
+      "ipc_rtt_max_ns": 8619148,
+      "workers": {
+        "qtg_sensor_rm": 2717642,
+        "qtg_telemetry_bg": 1463823,
+        "qtg_actuator_rm": 1680043,
+        "qtg_planner_rm": 2800684
+      }
+    }
+  ]
+}

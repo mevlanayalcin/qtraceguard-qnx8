@@ -122,3 +122,7 @@ clean:
 .PHONY: replay
 replay: host
 	python3 tools/qtg_replay.py
+
+.PHONY: verify-latency
+verify-latency: host
+	python3 tools/qtg_latency.py

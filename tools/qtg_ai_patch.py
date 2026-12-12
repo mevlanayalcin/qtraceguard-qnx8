@@ -492,7 +492,7 @@ def _generate_source_diff_for_fault(fault_kind: str, repo_root: Optional[Path]) 
         if patched is not None:
             patched = _replace_exact_once(
                 patched,
-                "    if (scen == QTG_SCEN_PRIO_INVERSION) {\n"
+                "    if (scen == QTG_SCEN_PRIO_INVERSION && placement == COLD) {\n"
                 "        ch_flags |= QTG_SHIM_CHF_FIXED_PRIORITY; /* Bug: disables priority inheritance */\n"
                 "    }\n",
                 "    /* QTraceGuard Fix: omit _NTO_CHF_FIXED_PRIORITY so QNX 8.0 priority inheritance remains active */\n",

@@ -41,6 +41,9 @@
 #define QTG_REJECT_DEADLINE_NS 10000000000ULL /* 10 s monotonic flood deadline */
 
 #if defined(QTG_BUILD_RESMGR_BIN) && (defined(__QNX__) || defined(__QNXNTO__))
+/* Native, opt-in two-burst priority experiment. The ordinary fault demo stays intact. */
+static enum { COLD, SHARED, SPLIT } placement;
+
 static void qtg_sleep_ms(uint32_t ms) {
     struct timespec ts = { (time_t)(ms / 1000U), (long)((ms % 1000U) * 1000000U) };
     (void)nanosleep(&ts, NULL);
@@ -792,8 +795,9 @@ static int run_mp_bg_process(qtg_scenario_t scen, uint32_t expected_iters,
         perror("bg register_thread");
         return 1;
     }
-    /* Pin preemptor to CPU 0 so it preempts the server on CPU 0 cleanly */
-    if (ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)1U) == -1) {
+    /* In the split layout the same pulse handler and CPU work run on CPU 1. */
+    uintptr_t mask = placement == SPLIT ? 2U : 1U;
+    if (ThreadCtl(_NTO_TCTL_RUNMASK, (void *)mask) == -1) {
         perror("bg ThreadCtl RUNMASK");
         return 1;
     }
@@ -859,7 +863,7 @@ static int run_mp_bg_process(qtg_scenario_t scen, uint32_t expected_iters,
                 if (dur_us == 0U || dur_us > 2000U) dur_us = 400U;
                 uint64_t deadline = qtg_shim_now_ns() + (uint64_t)dur_us * 1000ULL;
                 while (qtg_shim_now_ns() < deadline) {
-                    /* hold CPU 0 at prio 30 or 80 while victim is READY on CPU 0 */
+                    /* Keep the full background workload in both layouts. */
                 }
             } else if (p.code == QTG_SHIM_PULSE_CODE_TICK &&
                        (uint32_t)p.value.sival_int == QTG_BG_SHUTDOWN_PULSE_MAGIC &&
@@ -946,7 +950,7 @@ static int run_mp_actuator_process(qtg_scenario_t scen, uint32_t iterations,
         }
     }
     uint32_t ch_flags = QTG_SHIM_CHF_UNBLOCK;
-    if (scen == QTG_SCEN_PRIO_INVERSION) {
+    if (scen == QTG_SCEN_PRIO_INVERSION && placement == COLD) {
         ch_flags |= QTG_SHIM_CHF_FIXED_PRIORITY; /* Bug: disables priority inheritance */
     }
     int ch = qtg_shim_channel_create((uint32_t)getpid(), 1U, ch_flags, "/dev/qtg_actuator");
@@ -1100,13 +1104,19 @@ static int run_mp_actuator_process(qtg_scenario_t scen, uint32_t iterations,
     uint32_t pulse_budget = 64U;
     uint32_t rejected = 0U;
     uint64_t reject_deadline = qtg_shim_now_ns() + QTG_REJECT_DEADLINE_NS;
-    while (handled < iterations) {
+    /* Allow exactly one extra authenticated message for the resident stop.
+     * Keep the receive path identical after every reply, including the last.
+     * The resident idle wait covers the recorder interval, never a client deadline. */
+    const uint32_t receive_limit = iterations + (placement != COLD ? 1U : 0U);
+    const uint32_t idle_ms = placement == COLD ? 400U : 1800U;
+    while (handled < receive_limit) {
         qtg_msg_or_pulse_t buf;
         qtg_shim_msg_info_t info;
         memset(&buf, 0, sizeof(buf));
         memset(&info, 0, sizeof(info));
         errno = 0;
-        int64_t rcvid = qtg_shim_msg_receive((uint32_t)getpid(), 1U, ch, &buf, sizeof(buf), &info, 400U);
+        int64_t rcvid = qtg_shim_msg_receive((uint32_t)getpid(), 1U, ch, &buf, sizeof(buf), &info,
+                                              idle_ms);
         if (rcvid < 0) {
             act_rc = 1;
             break;
@@ -1128,6 +1138,11 @@ static int run_mp_actuator_process(qtg_scenario_t scen, uint32_t iterations,
                 if (++rejected > QTG_MAX_REJECTED_MSGS || qtg_shim_now_ns() > reject_deadline) { act_rc = 1; break; }
                 continue;
             }
+            if (placement != COLD && handled != iterations) {
+                (void)qtg_shim_msg_error((uint32_t)getpid(), 1U, rcvid, EPROTO);
+                act_rc = 1;
+                break;
+            }
             if (qtg_shim_msg_reply((uint32_t)getpid(), 1U, rcvid, 0, NULL, 0) != 0) {
                 perror("actuator shutdown MsgReply");
                 act_rc = 1;
@@ -1140,7 +1155,7 @@ static int run_mp_actuator_process(qtg_scenario_t scen, uint32_t iterations,
             if (++rejected > QTG_MAX_REJECTED_MSGS || qtg_shim_now_ns() > reject_deadline) { act_rc = 1; break; }
             continue;
         }
-        if (req.type != QTG_MSG_TYPE_ACTUATOR_CMD) {
+        if (handled == iterations || req.type != QTG_MSG_TYPE_ACTUATOR_CMD) {
             (void)qtg_shim_msg_error((uint32_t)getpid(), 1U, rcvid, EINVAL);
             if (++rejected > QTG_MAX_REJECTED_MSGS || qtg_shim_now_ns() > reject_deadline) { act_rc = 1; break; }
             continue;
@@ -1200,7 +1215,7 @@ static int run_mp_actuator_process(qtg_scenario_t scen, uint32_t iterations,
         }
         handled++;
     }
-    if (!got_shutdown && handled < iterations && !(scen == QTG_SCEN_DEADLOCK && deadlock_cb_issued)) {
+    if (!got_shutdown && handled < receive_limit && !(scen == QTG_SCEN_DEADLOCK && deadlock_cb_issued)) {
         act_rc = 1;
     }
 
@@ -1259,13 +1274,19 @@ static int run_mp_planner_process(qtg_scenario_t scen, uint32_t iterations,
     uint32_t pulse_budget = 64U;
     uint32_t rejected = 0U;
     uint64_t reject_deadline = qtg_shim_now_ns() + QTG_REJECT_DEADLINE_NS;
-    while (handled < iterations) {
+    /* Allow exactly one extra authenticated message for the resident stop.
+     * Keep the receive path identical after every reply, including the last.
+     * The resident idle wait covers the recorder interval, never a client deadline. */
+    const uint32_t receive_limit = iterations + (placement != COLD ? 1U : 0U);
+    const uint32_t idle_ms = placement == COLD ? 400U : 1800U;
+    while (handled < receive_limit) {
         qtg_msg_or_pulse_t buf;
         qtg_shim_msg_info_t info;
         memset(&buf, 0, sizeof(buf));
         memset(&info, 0, sizeof(info));
         errno = 0;
-        int64_t rcvid = qtg_shim_msg_receive((uint32_t)getpid(), 1U, ch, &buf, sizeof(buf), &info, 400U);
+        int64_t rcvid = qtg_shim_msg_receive((uint32_t)getpid(), 1U, ch, &buf, sizeof(buf), &info,
+                                              idle_ms);
         if (rcvid < 0) {
             plan_rc = 1;
             break;
@@ -1287,6 +1308,11 @@ static int run_mp_planner_process(qtg_scenario_t scen, uint32_t iterations,
         }
         qtg_ipc_request_t req = buf.req;
         if (req.type == QTG_MSG_TYPE_SHUTDOWN) {
+            if (placement != COLD && handled != iterations) {
+                (void)qtg_shim_msg_error((uint32_t)getpid(), 1U, rcvid, EPROTO);
+                plan_rc = 1;
+                break;
+            }
             if (qtg_shim_msg_reply((uint32_t)getpid(), 1U, rcvid, 0, NULL, 0) != 0) {
                 perror("planner shutdown MsgReply");
                 plan_rc = 1;
@@ -1294,7 +1320,7 @@ static int run_mp_planner_process(qtg_scenario_t scen, uint32_t iterations,
             got_shutdown = true;
             break;
         }
-        if (req.type != QTG_MSG_TYPE_PLAN_COMPUTE) {
+        if (handled == iterations || req.type != QTG_MSG_TYPE_PLAN_COMPUTE) {
             (void)qtg_shim_msg_error((uint32_t)getpid(), 1U, rcvid, EINVAL);
             if (++rejected > QTG_MAX_REJECTED_MSGS || qtg_shim_now_ns() > reject_deadline) { plan_rc = 1; break; }
             continue;
@@ -1339,7 +1365,7 @@ static int run_mp_planner_process(qtg_scenario_t scen, uint32_t iterations,
         }
         handled++;
     }
-    if (!got_shutdown && handled < iterations && !(scen == QTG_SCEN_DEADLOCK && forwarded_req)) {
+    if (!got_shutdown && handled < receive_limit && !(scen == QTG_SCEN_DEADLOCK && forwarded_req)) {
         plan_rc = 1;
     }
     qtg_shim_connect_detach(act_coid);
@@ -1374,7 +1400,7 @@ static pid_t spawn_mp_child(const char *self_bin, const char *alias_dir, const c
         snprintf(s_iters, sizeof(s_iters), "%u", iters);
         snprintf(s_ppid, sizeof(s_ppid), "%u", parent_pid);
         snprintf(s_bch, sizeof(s_bch), "%d", boot_chid);
-        char *child_argv[12];
+        char *child_argv[14];
         int k = 0;
         child_argv[k++] = (char *)alias_name;
         child_argv[k++] = (char *)"--role";
@@ -1387,6 +1413,10 @@ static pid_t spawn_mp_child(const char *self_bin, const char *alias_dir, const c
         child_argv[k++] = s_ppid;
         child_argv[k++] = (char *)"--boot-chid";
         child_argv[k++] = s_bch;
+        if (placement != COLD) {
+            child_argv[k++] = (char *)"--resident";
+            child_argv[k++] = (char *)(placement == SPLIT ? "split" : "shared");
+        }
         child_argv[k++] = NULL;
         execv(exec_path, child_argv);
         _exit(127);
@@ -1685,6 +1715,12 @@ static int run_qnx8_multiprocess_scenario(const char *self_bin, qtg_scenario_t s
         }
         else {
             for (uint32_t i = 0; i < iterations; i++) {
+                /* Give an external recorder time to start between the two bursts. */
+                if (placement != COLD && i == iterations / 2U) {
+                    printf("QTG_WARMED %u\n", i);
+                    fflush(stdout);
+                    qtg_sleep_ms(240U);
+                }
                 qtg_shim_trace_marker(0U, QTG_USER_MARKER, (uint32_t)scen, i);
                 qtg_ipc_request_t req = {
                     .type = QTG_MSG_TYPE_PLAN_COMPUTE,
@@ -1709,6 +1745,24 @@ static int run_qnx8_multiprocess_scenario(const char *self_bin, qtg_scenario_t s
                     fail_rc = 1;
                     break;
                 }
+            }
+            if (placement != COLD && !fail_rc) {
+                /* Both servers go straight back to receive after the last reply.
+                 * Stop them explicitly after the one-second recording, with the
+                 * existing sensor PID and channel checks on both sides. */
+                qtg_sleep_ms(1200U);
+                qtg_ipc_request_t stop = { .type = QTG_MSG_TYPE_SHUTDOWN };
+                int coid = qtg_shim_connect_attach(cfg.actuator_pid, cfg.actuator_chid);
+                if (coid < 0 ||
+                    qtg_check_coid_server(coid, cfg.actuator_pid, "actuator stop") != 0 ||
+                    qtg_shim_msg_send((uint32_t)getpid(), 1U, plan_coid,
+                                      &stop, sizeof(stop), NULL, 0, 250U) != 0 ||
+                    qtg_shim_msg_send((uint32_t)getpid(), 1U, coid,
+                                      &stop, sizeof(stop), NULL, 0, 250U) != 0) {
+                    fprintf(stderr, "Resident worker shutdown failed\n");
+                    fail_rc = 1;
+                }
+                if (coid >= 0) qtg_shim_connect_detach(coid);
             }
             qtg_shim_connect_detach(plan_coid);
         }
@@ -1759,6 +1813,7 @@ static void usage(const char *argv0) {
         "Usage: %s --scenario <healthy|deadlock|prio-inversion|aid-cap|pulse-storm|aps-legacy>\n"
         "          [--out trace.kev] [--iters N]\n"
 #if defined(__QNX__) || defined(__QNXNTO__)
+        "          [--resident shared|split] (prio-inversion only, two N-request bursts)\n"
         "       %s --resmgr-daemon [/dev/qtg_sensor]\n"
 #endif
         , argv0
@@ -1802,6 +1857,11 @@ int main(int argc, char **argv) {
             parent_pid = (uint32_t)strtoul(argv[++i], NULL, 10);
         } else if (strcmp(argv[i], "--boot-chid") == 0 && i + 1 < argc) {
             boot_chid = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--resident") == 0) {
+            if (placement != COLD || ++i >= argc) return 1;
+            if (strcmp(argv[i], "shared") == 0) placement = SHARED;
+            else if (strcmp(argv[i], "split") == 0) placement = SPLIT;
+            else return 1;
         } else if (strcmp(argv[i], "--single-process") == 0) {
             single_proc = true;
         } else
@@ -1833,6 +1893,20 @@ int main(int argc, char **argv) {
 
     if (scen == QTG_SCEN_DEADLOCK) iters = 1U;
 #if defined(__QNX__) || defined(__QNXNTO__)
+    if (placement != COLD) {
+        if (single_proc || scen != QTG_SCEN_PRIO_INVERSION || out_path ||
+            (!role && iters > QTG_MAX_ITERS / 2U)) {
+            usage(argv[0]);
+            return 1;
+        }
+        /* Child arguments already contain the total. Keep unique sequence IDs. */
+        if (!role) iters *= 2U;
+        if (placement == SPLIT && (!role || strcmp(role, "planner") == 0) &&
+            ThreadCtl(_NTO_TCTL_RUNMASK, (void *)(uintptr_t)1U) == -1) {
+            perror("control pipeline runmask");
+            return 1;
+        }
+    }
     if (role) {
         if (strcmp(role, "actuator") == 0) return run_mp_actuator_process(scen, iters, parent_pid, boot_chid);
         if (strcmp(role, "planner") == 0)  return run_mp_planner_process(scen, iters, parent_pid, boot_chid);

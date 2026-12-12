@@ -23,6 +23,12 @@ The command checks [five capture hashes](samples/qnx8_live/README.md) and ten ex
 
 [Watch the live QNX demo](https://youtu.be/3rKQGzK3-J0) · [Inspect the repair evidence](benchmarks/QNX8_KVM_BENCHMARK.md) · [CI runs](https://github.com/mevlanayalcin/qtraceguard-qnx8/actions)
 
+## How moving telemetry let all four workers meet the burst limits
+
+Run `make verify-latency` to replay six additional QNX OS 8.0 recordings. With the control path on CPU 0 and telemetry on CPU 1, **3/3 warmed bursts passed** the original policy. All three shared-layout bursts failed because telemetry waited too long to run. The sensor, planner and actuator met the burst limits in both layouts. The highest split-layout dispatch p99 was 134.16 µs against a 150 µs limit. Both layouts still missed deadlines when we included process startup and teardown.
+
+[Compare the captures and lifecycle controls](benchmarks/RESIDENT_LATENCY.md) · [Measurement data](samples/resident/measurements.json)
+
 ## Live QNX OS 8.0 Interactive Trace Studio
 
 | 3-Process Live QNX 8.0 Deadlock (`qnx8_deadlock.kev`) | Live Non-Root `PROCMGR_AID_PRIORITY` Cap at `63` (`qnx8_aid-cap.kev`) |

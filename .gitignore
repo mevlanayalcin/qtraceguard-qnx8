@@ -5,6 +5,7 @@ out/
 *.o
 *.kev
 !samples/qnx8_live/*.kev
+!samples/resident/*.kev
 *.ifs
 *.img
 *.mp4
